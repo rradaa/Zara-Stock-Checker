@@ -3,6 +3,7 @@ use regex::Regex;
 use reqwest::{header, Client};
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use url::Url;
 
@@ -89,6 +90,7 @@ pub struct ProductSnapshot {
 pub enum FetchError {
     InvalidUrl(String),
     Network(String),
+    ProductNotFound(u16),
     RateLimitedOrBlocked { status: u16, detail: String },
     ChallengeFailed(String),
     ParseError(String),
@@ -108,6 +110,24 @@ impl FetchError {
             Self::RateLimitedOrBlocked { .. } | Self::ChallengeFailed(_)
         )
     }
+
+    pub fn display_localized(&self, lang: &str) -> String {
+        if lang == "tr" {
+            return self.to_string();
+        }
+        match self {
+            Self::InvalidUrl(e) => format!("Invalid product URL: {e}"),
+            Self::Network(e) => format!("Network error: {e}"),
+            Self::RateLimitedOrBlocked { status, .. } => {
+                format!("Zara access limited (HTTP {status}): automatic backoff enabled")
+            }
+            Self::ProductNotFound(status) => {
+                format!("Product page not found or removed (HTTP {status})")
+            }
+            Self::ChallengeFailed(_) => "Security verification failed, retrying later".to_string(),
+            Self::ParseError(e) => format!("Could not read product data: {e}"),
+        }
+    }
 }
 
 impl fmt::Display for FetchError {
@@ -115,6 +135,9 @@ impl fmt::Display for FetchError {
         match self {
             Self::InvalidUrl(e) => write!(f, "Geçersiz ürün bağlantısı: {e}"),
             Self::Network(e) => write!(f, "Ağ hatası: {e}"),
+            Self::ProductNotFound(status) => {
+                write!(f, "Ürün sayfası bulunamadı veya kaldırıldı (HTTP {status})")
+            }
             Self::RateLimitedOrBlocked { status, detail } => {
                 write!(f, "Zara erişim sınırı (HTTP {status}): {detail}")
             }
@@ -141,10 +164,13 @@ pub fn parse_akamai_interstitial(html: &str) -> Option<InterstitialChallenge> {
         return None;
     }
 
-    let pow_re = Regex::new(
-        r#"(?:var|let|const)\s+[a-zA-Z_]\w*\s*=\s*(-?\d+)\s*;\s*(?:var|let|const)\s+[a-zA-Z_]\w*\s*=\s*[a-zA-Z_]\w*\s*([+-])\s*Number\(\s*([^)]+)\s*\)"#,
-    )
-    .ok()?;
+    static POW_RE: OnceLock<Regex> = OnceLock::new();
+    let pow_re = POW_RE.get_or_init(|| {
+        Regex::new(
+            r#"(?:var|let|const)\s+[a-zA-Z_]\w*\s*=\s*(-?\d+)\s*;\s*(?:var|let|const)\s+[a-zA-Z_]\w*\s*=\s*[a-zA-Z_]\w*\s*([+-])\s*Number\(\s*([^)]+)\s*\)"#,
+        )
+        .expect("valid akamai pow regex")
+    });
 
     let caps = pow_re.captures(html)?;
     let base: i64 = caps.get(1)?.as_str().parse().ok()?;
@@ -153,7 +179,8 @@ pub fn parse_akamai_interstitial(html: &str) -> Option<InterstitialChallenge> {
 
     // Extract one or more concatenated digit-string literals inside Number(...),
     // or fall back to an unquoted integer literal such as Number(12345).
-    let part_re = Regex::new(r#"["'](\d+)["']"#).ok()?;
+    static PART_RE: OnceLock<Regex> = OnceLock::new();
+    let part_re = PART_RE.get_or_init(|| Regex::new(r#"["'](\d+)["']"#).expect("valid part regex"));
     let mut digits = String::new();
     for m in part_re.captures_iter(number_arg) {
         digits.push_str(m.get(1)?.as_str());
@@ -170,7 +197,10 @@ pub fn parse_akamai_interstitial(html: &str) -> Option<InterstitialChallenge> {
         base.checked_add(concat_num)?
     };
 
-    let verify_re = Regex::new(r#"["']bm-verify["']\s*:\s*["']([^"']+)["']"#).ok()?;
+    static VERIFY_RE: OnceLock<Regex> = OnceLock::new();
+    let verify_re = VERIFY_RE.get_or_init(|| {
+        Regex::new(r#"["']bm-verify["']\s*:\s*["']([^"']+)["']"#).expect("valid verify regex")
+    });
     let bm_verify = verify_re.captures(html)?.get(1)?.as_str().to_string();
 
     Some(InterstitialChallenge { bm_verify, pow })
@@ -179,11 +209,17 @@ pub fn parse_akamai_interstitial(html: &str) -> Option<InterstitialChallenge> {
 /// Parses an Akamai `<meta http-equiv="refresh" content="5; URL='...'">` redirect tag.
 /// Handles case-insensitivity, single/double quotes, and `&amp;` HTML entity unescaping.
 pub fn parse_akamai_meta_refresh(html: &str) -> Option<(u64, String)> {
-    let meta_re = Regex::new(r#"(?is)<meta\b[^>]*>"#).ok()?;
-    let equiv_re = Regex::new(r#"(?is)http-equiv\s*=\s*["']?\s*refresh\s*["']?"#).ok()?;
-    let content_double_re = Regex::new(r#"(?is)content\s*=\s*"([^"]+)""#).ok()?;
-    let content_single_re = Regex::new(r#"(?is)content\s*=\s*'([^']+)'"#).ok()?;
-    let parse_re = Regex::new(r#"(?is)^\s*(\d+)\s*;\s*url\s*=\s*(.+?)\s*$"#).ok()?;
+    static META_RE: OnceLock<Regex> = OnceLock::new();
+    static EQUIV_RE: OnceLock<Regex> = OnceLock::new();
+    static CONTENT_DOUBLE_RE: OnceLock<Regex> = OnceLock::new();
+    static CONTENT_SINGLE_RE: OnceLock<Regex> = OnceLock::new();
+    static PARSE_RE: OnceLock<Regex> = OnceLock::new();
+
+    let meta_re = META_RE.get_or_init(|| Regex::new(r#"(?is)<meta\b[^>]*>"#).expect("meta regex"));
+    let equiv_re = EQUIV_RE.get_or_init(|| Regex::new(r#"(?is)http-equiv\s*=\s*["']?\s*refresh\s*["']?"#).expect("equiv regex"));
+    let content_double_re = CONTENT_DOUBLE_RE.get_or_init(|| Regex::new(r#"(?is)content\s*=\s*"([^"]+)""#).expect("double quote regex"));
+    let content_single_re = CONTENT_SINGLE_RE.get_or_init(|| Regex::new(r#"(?is)content\s*=\s*'([^']+)'"#).expect("single quote regex"));
+    let parse_re = PARSE_RE.get_or_init(|| Regex::new(r#"(?is)^\s*(\d+)\s*;\s*url\s*=\s*(.+?)\s*$"#).expect("parse regex"));
 
     for tag_match in meta_re.find_iter(html) {
         let tag = tag_match.as_str();
@@ -248,11 +284,21 @@ pub fn format_price_for_url(raw_price: Option<u64>, product_url: &str) -> String
     };
     let lower = product_url.to_ascii_lowercase();
     let is_tr = lower.contains("zara.com/tr/");
+    let is_eur = lower.contains("zara.com/es/")
+        || lower.contains("zara.com/de/")
+        || lower.contains("zara.com/fr/")
+        || lower.contains("zara.com/it/")
+        || lower.contains("zara.com/nl/")
+        || lower.contains("zara.com/pt/")
+        || lower.contains("zara.com/be/")
+        || lower.contains("zara.com/at/")
+        || lower.contains("zara.com/ie/");
+    let use_dot_thousands = is_tr || is_eur;
     let whole = minor_units / 100;
     let frac = minor_units % 100;
     let whole_str = whole.to_string();
-    let sep = if is_tr { '.' } else { ',' };
-    let dec = if is_tr { ',' } else { '.' };
+    let sep = if use_dot_thousands { '.' } else { ',' };
+    let dec = if use_dot_thousands { ',' } else { '.' };
 
     let mut grouped = String::with_capacity(whole_str.len() + 4);
     for (idx, ch) in whole_str.chars().rev().enumerate() {
@@ -269,17 +315,8 @@ pub fn format_price_for_url(raw_price: Option<u64>, product_url: &str) -> String
         format!("£{formatted_whole}{dec}{frac:02}")
     } else if lower.contains("zara.com/us/") {
         format!("${formatted_whole}{dec}{frac:02}")
-    } else if lower.contains("zara.com/es/")
-        || lower.contains("zara.com/de/")
-        || lower.contains("zara.com/fr/")
-        || lower.contains("zara.com/it/")
-        || lower.contains("zara.com/nl/")
-        || lower.contains("zara.com/pt/")
-        || lower.contains("zara.com/be/")
-        || lower.contains("zara.com/at/")
-        || lower.contains("zara.com/ie/")
-    {
-        format!("{formatted_whole},{frac:02} €")
+    } else if is_eur {
+        format!("{formatted_whole}{dec}{frac:02} €")
     } else {
         format!("{formatted_whole}{dec}{frac:02}")
     }
@@ -714,6 +751,10 @@ impl ZaraClient {
                 .text()
                 .await
                 .map_err(|e| FetchError::Network(e.to_string()))?;
+
+            if status == 404 || status == 410 {
+                return Err(FetchError::ProductNotFound(status));
+            }
 
             if status == 403 || status == 429 || status == 503 {
                 return Err(FetchError::RateLimitedOrBlocked {

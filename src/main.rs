@@ -2,10 +2,9 @@
 
 use chrono::Local;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tao::dpi::LogicalSize;
 use tao::event::{ElementState, Event, WindowEvent};
@@ -27,7 +26,7 @@ use zara_stock_checker::config::{
 };
 use zara_stock_checker::monitor::{compute_next_delay_secs, StockTracker, ALLOWED_INTERVALS};
 use zara_stock_checker::notify_remote::{
-    is_valid_webhook_url, normalize_ntfy_topic, send_remote_notification,
+    is_valid_webhook_url, normalize_ntfy_topic, send_remote_notification_localized,
 };
 use zara_stock_checker::power;
 use zara_stock_checker::zara::{
@@ -48,7 +47,9 @@ const MAX_GALLERY_CACHE_PER_ITEM: usize = 6;
 
 const FALLBACK_INIT_SCRIPT: &str = r#"
 (function() {
+  var posted = false;
   function tryExtractAndPost() {
+    if (posted) return true;
     try {
       var body = document.body;
       if (!body) return false;
@@ -56,7 +57,8 @@ const FALLBACK_INIT_SCRIPT: &str = r#"
       if (!text) return false;
       if (text.indexOf('"product"') !== -1 && (text.charAt(0) === '{' || text.indexOf('{"product"') !== -1)) {
         if (window.ipc && typeof window.ipc.postMessage === 'function') {
-          window.ipc.postMessage(text);
+          posted = true;
+          window.ipc.postMessage(JSON.stringify({ url: String(window.location.href || ''), body: text }));
           return true;
         }
       }
@@ -65,9 +67,10 @@ const FALLBACK_INIT_SCRIPT: &str = r#"
   }
 
   function scheduleCheck() {
-    if (!tryExtractAndPost()) {
-      setTimeout(tryExtractAndPost, 1500);
-    }
+    if (tryExtractAndPost()) return;
+    [1000, 2500, 4800].forEach(function(delay) {
+      setTimeout(tryExtractAndPost, delay);
+    });
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
@@ -85,9 +88,18 @@ const FALLBACK_INIT_SCRIPT: &str = r#"
 
 #[derive(Debug, Clone)]
 struct CachedProductImage {
-    source_url: String,
-    bytes: Vec<u8>,
+    bytes: Arc<Vec<u8>>,
     content_type: String,
+}
+
+type ImageCacheMap = Arc<RwLock<HashMap<String, Vec<CachedProductImage>>>>;
+
+fn read_image_cache(cache: &ImageCacheMap) -> RwLockReadGuard<'_, HashMap<String, Vec<CachedProductImage>>> {
+    cache.read().unwrap_or_else(|p| p.into_inner())
+}
+
+fn write_image_cache(cache: &ImageCacheMap) -> RwLockWriteGuard<'_, HashMap<String, Vec<CachedProductImage>>> {
+    cache.write().unwrap_or_else(|p| p.into_inner())
 }
 
 fn now_epoch_secs() -> u64 {
@@ -126,15 +138,25 @@ fn is_allowed_inditex_image_url(raw: &str) -> bool {
         .unwrap_or(false)
 }
 
+fn shared_image_client() -> Option<&'static reqwest::Client> {
+    static CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(12))
+                .connect_timeout(Duration::from_secs(6))
+                .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+                .build()
+                .ok()
+        })
+        .as_ref()
+}
+
 async fn download_product_image(url: &str) -> Option<(Vec<u8>, String)> {
     if !is_allowed_inditex_image_url(url) {
         return None;
     }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(12))
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
-        .build()
-        .ok()?;
+    let client = shared_image_client()?;
     let resp = client
         .get(url)
         .header(reqwest::header::REFERER, "https://www.zara.com/")
@@ -165,15 +187,9 @@ async fn download_product_image(url: &str) -> Option<(Vec<u8>, String)> {
 }
 
 fn parse_query_param(query: &str, key: &str) -> Option<String> {
-    for pair in query.split('&') {
-        let mut parts = pair.splitn(2, '=');
-        let k = parts.next()?;
-        let v = parts.next().unwrap_or("");
-        if k == key {
-            return Some(v.to_string());
-        }
-    }
-    None
+    url::form_urlencoded::parse(query.as_bytes())
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.into_owned())
 }
 
 fn lock_state(state: &Mutex<SharedAppState>) -> MutexGuard<'_, SharedAppState> {
@@ -193,10 +209,34 @@ fn deactivate_red_screen(window: &Window) {
 }
 
 fn persist_config_snapshot(state: &SharedAppState) {
-    let cfg = state.config.clone();
-    std::thread::spawn(move || {
-        let _ = cfg.save();
+    static SLOT: OnceLock<Arc<(Mutex<Option<AppConfig>>, Condvar)>> = OnceLock::new();
+    let slot = SLOT.get_or_init(|| {
+        let shared = Arc::new((Mutex::new(None::<AppConfig>), Condvar::new()));
+        let worker_slot = Arc::clone(&shared);
+        let _ = std::thread::Builder::new()
+            .name("config-writer".to_string())
+            .spawn(move || {
+                let (lock, cv) = &*worker_slot;
+                let mut guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+                loop {
+                    while guard.is_none() {
+                        guard = cv.wait(guard).unwrap_or_else(|p| p.into_inner());
+                    }
+                    let cfg = guard.take();
+                    drop(guard);
+                    if let Some(c) = cfg {
+                        let _ = c.save();
+                    }
+                    guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+                }
+            });
+        shared
     });
+
+    let (lock, cv) = &**slot;
+    let mut guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+    *guard = Some(state.config.clone());
+    cv.notify_one();
 }
 
 fn is_newer_version(latest_tag: &str, current: &str) -> bool {
@@ -217,12 +257,14 @@ async fn check_github_update(repo: &str) -> Option<(String, String)> {
         return None;
     }
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");
-    let client = reqwest::Client::builder()
+    let client = shared_image_client()?;
+    let resp = client
+        .get(url)
+        .header(reqwest::header::USER_AGENT, "zara-stock-checker-updater")
         .timeout(Duration::from_secs(8))
-        .user_agent("zara-stock-checker-updater")
-        .build()
+        .send()
+        .await
         .ok()?;
-    let resp = client.get(url).send().await.ok()?;
     if !resp.status().is_success() {
         return None;
     }
@@ -240,7 +282,14 @@ async fn check_github_update(repo: &str) -> Option<(String, String)> {
     }
 }
 
+#[derive(Deserialize)]
+struct FallbackIpcMessage {
+    url: String,
+    body: String,
+}
+
 struct FallbackPending {
+    expected_path: String,
     tx: oneshot::Sender<Result<String, String>>,
 }
 
@@ -259,6 +308,8 @@ enum UserEvent {
     TrayTogglePauseAll,
     TrayCheckNow,
     QuitApp,
+    ClearFallbackPage,
+    ResetFallbackBrowser,
     FetchViaWebView {
         ajax_url: String,
         resp_tx: oneshot::Sender<Result<String, String>>,
@@ -282,6 +333,8 @@ enum IpcCommand {
     ToggleStartMinimized,
     ToggleCheckUpdates,
     ToggleContinuousAlarm,
+    ToggleNotifyOtherSizes,
+    ToggleFullscreenRedAlert,
     MuteActiveAlarm,
     SetLanguage {
         language: String,
@@ -390,6 +443,8 @@ struct UiStatePayload {
     start_minimized: bool,
     check_updates: bool,
     continuous_alarm: bool,
+    notify_other_sizes: bool,
+    fullscreen_red_alert: bool,
     ntfy_topic: String,
     webhook_url: String,
     github_repo: String,
@@ -439,7 +494,8 @@ struct SharedAppState {
     checks_failed: u64,
     last_latency_ms: Option<u64>,
     snapshots: HashMap<String, ProductSnapshot>,
-    cached_images: HashMap<String, Vec<CachedProductImage>>,
+    image_count_by_item: HashMap<String, usize>,
+    attempted_image_urls: HashMap<String, Vec<String>>,
     image_seq_by_item: HashMap<String, u64>,
     image_seq_counter: u64,
     update_available: Option<(String, String)>,
@@ -449,6 +505,7 @@ struct SharedAppState {
     red_alert_active: bool,
     alert_sizes: Vec<String>,
     alert_item_id: Option<String>,
+    priority_item_id: Option<String>,
     alarm: AlarmController,
 }
 
@@ -491,7 +548,8 @@ impl SharedAppState {
             checks_failed: 0,
             last_latency_ms: None,
             snapshots: HashMap::new(),
-            cached_images: HashMap::new(),
+            image_count_by_item: HashMap::new(),
+            attempted_image_urls: HashMap::new(),
             image_seq_by_item: HashMap::new(),
             image_seq_counter: 0,
             update_available: None,
@@ -501,6 +559,7 @@ impl SharedAppState {
             red_alert_active: false,
             alert_sizes: Vec::new(),
             alert_item_id: None,
+            priority_item_id: None,
             alarm,
         }
     }
@@ -520,14 +579,7 @@ impl SharedAppState {
     }
 
     fn next_item_id(&self) -> String {
-        let mut n = self.config.watchlist.len() + 1;
-        loop {
-            let candidate = format!("item-{n}");
-            if !self.config.watchlist.iter().any(|w| w.id == candidate) {
-                return candidate;
-            }
-            n += 1;
-        }
+        self.config.next_unique_item_id()
     }
 
     fn push_log(&mut self, message: impl Into<String>, level: &str) {
@@ -560,9 +612,9 @@ impl SharedAppState {
             .map(|item| {
                 let snap = self.snapshots.get(&item.id);
                 let cached_count = self
-                    .cached_images
+                    .image_count_by_item
                     .get(&item.id)
-                    .map(|v| v.len())
+                    .copied()
                     .unwrap_or(0);
                 let img_count = if cached_count > 0 {
                     cached_count
@@ -641,9 +693,9 @@ impl SharedAppState {
             sizes,
         ) = if let Some(item) = active_item {
             let cached_len = self
-                .cached_images
+                .image_count_by_item
                 .get(&item.id)
-                .map(|v| v.len())
+                .copied()
                 .unwrap_or(0);
             let seq = self.image_seq_by_item.get(&item.id).copied().unwrap_or(0);
             if let Some(snap) = active_snap {
@@ -725,6 +777,8 @@ impl SharedAppState {
             start_minimized: self.config.start_minimized,
             check_updates: self.config.check_updates,
             continuous_alarm: self.config.continuous_alarm,
+            notify_other_sizes: self.config.notify_other_sizes,
+            fullscreen_red_alert: self.config.fullscreen_red_alert,
             ntfy_topic: self.config.ntfy_topic.clone(),
             webhook_url: self.config.webhook_url.clone(),
             github_repo: self.config.github_repo.clone(),
@@ -784,28 +838,46 @@ fn spawn_remote_notify_task(
     message: String,
     urgent: bool,
     product_url: String,
+    lang: String,
 ) {
     if ntfy_topic.trim().is_empty() && webhook_url.trim().is_empty() {
         return;
     }
     rt_handle.spawn(async move {
-        let _ = send_remote_notification(
+        let _ = send_remote_notification_localized(
             &ntfy_topic,
             &webhook_url,
             &title,
             &message,
             urgent,
             &product_url,
+            &lang,
         )
         .await;
     });
 }
 
+fn compute_per_step_delay_secs(state: &SharedAppState, base_secs: u64, errors: u32) -> u64 {
+    let delay = compute_next_delay_secs(base_secs, errors);
+    if errors > 0 {
+        return delay;
+    }
+    let now = now_epoch_secs();
+    let divisor = state
+        .config
+        .watchlist
+        .iter()
+        .filter(|w| !w.paused && !w.purchased && !w.is_snoozed(now))
+        .count()
+        .max(1) as u64;
+    (delay / divisor).max(15)
+}
+
 fn spawn_polling_runtime(
     state: Arc<Mutex<SharedAppState>>,
+    image_cache: ImageCacheMap,
     proxy: EventLoopProxy<UserEvent>,
     wake_notify: Arc<Notify>,
-    reset_tracker_flag: Arc<AtomicBool>,
 ) -> tokio::runtime::Handle {
     let (handle_tx, handle_rx) = std::sync::mpsc::channel();
 
@@ -835,14 +907,26 @@ fn spawn_polling_runtime(
 
             // Automatic GitHub update check on startup
             {
-                let u_state = Arc::clone(&state);
-                let u_proxy = proxy.clone();
-                tokio::spawn(async move {
-                    if let Some((tag, url)) = check_github_update(DEFAULT_GITHUB_REPO).await {
-                        lock_state(&u_state).update_available = Some((tag, url));
-                        let _ = u_proxy.send_event(UserEvent::SyncUi);
-                    }
-                });
+                let (should_check, repo) = {
+                    let s = lock_state(&state);
+                    let custom_repo = s.config.github_repo.trim().to_string();
+                    let target_repo = if custom_repo.is_empty() {
+                        DEFAULT_GITHUB_REPO.to_string()
+                    } else {
+                        custom_repo
+                    };
+                    (s.config.check_updates, target_repo)
+                };
+                if should_check {
+                    let u_state = Arc::clone(&state);
+                    let u_proxy = proxy.clone();
+                    tokio::spawn(async move {
+                        if let Some((tag, url)) = check_github_update(&repo).await {
+                            lock_state(&u_state).update_available = Some((tag, url));
+                            let _ = u_proxy.send_event(UserEvent::SyncUi);
+                        }
+                    });
+                }
             }
 
             // 1-second UI countdown & snooze-expiry ticker
@@ -880,8 +964,8 @@ fn spawn_polling_runtime(
                 // Wait until there is a runnable item and the countdown reaches zero
                 let target_item = loop {
                     let now = now_epoch_secs();
-                    let (runnable, wait_dur) = {
-                        let s = lock_state(&state);
+                    let (runnable, wait_dur, priority_id) = {
+                        let mut s = lock_state(&state);
                         let items: Vec<(String, String, Vec<String>)> = if s.global_paused {
                             Vec::new()
                         } else {
@@ -896,7 +980,12 @@ fn spawn_polling_runtime(
                             Some(deadline) => deadline.saturating_duration_since(Instant::now()),
                             None => Duration::ZERO,
                         };
-                        (items, wait)
+                        let prio = if wait.is_zero() && !items.is_empty() {
+                            s.priority_item_id.take()
+                        } else {
+                            None
+                        };
+                        (items, wait, prio)
                     };
 
                     if runnable.is_empty() {
@@ -904,6 +993,12 @@ fn spawn_polling_runtime(
                         continue;
                     }
                     if wait_dur.is_zero() {
+                        if let Some(pid) = priority_id {
+                            if let Some(pos) = runnable.iter().position(|(id, _, _)| id == &pid) {
+                                round_robin_idx = pos.wrapping_add(1);
+                                break runnable[pos].clone();
+                            }
+                        }
                         let idx = round_robin_idx % runnable.len();
                         round_robin_idx = round_robin_idx.wrapping_add(1);
                         break runnable[idx].clone();
@@ -914,14 +1009,14 @@ fn spawn_polling_runtime(
                     }
                 };
 
-                if reset_tracker_flag.swap(false, Ordering::AcqRel) {
-                    trackers.clear();
-                    if let Ok(fresh) = ZaraClient::new() {
-                        client = fresh;
-                    }
+                {
+                    let s = lock_state(&state);
+                    let existing_ids: HashSet<&str> =
+                        s.config.watchlist.iter().map(|w| w.id.as_str()).collect();
+                    trackers.retain(|id, _| existing_ids.contains(id.as_str()));
                 }
 
-                let (item_id, product_url, target_sizes) = target_item;
+                let (item_id, product_url, _) = target_item;
 
                 {
                     let mut s = lock_state(&state);
@@ -979,8 +1074,42 @@ fn spawn_polling_runtime(
 
                 match fetch_result {
                     Ok(snapshot) => {
-                        let tracker = trackers.entry(item_id.clone()).or_default();
-                        let diff = tracker.evaluate(&snapshot.sizes, &target_sizes);
+                        let item_status = {
+                            let mut s = lock_state(&state);
+                            let found = s
+                                .config
+                                .watchlist
+                                .iter()
+                                .find(|w| w.id == item_id && w.url == product_url)
+                                .map(|w| (!w.paused && !w.purchased, w.target_sizes.clone()));
+                            if found.is_none() {
+                                s.is_checking = false;
+                                s.checks_total = s.checks_total.saturating_add(1);
+                                s.last_latency_ms = Some(latency_ms);
+                                if s.has_active_runnable_items() {
+                                    let per_step = compute_per_step_delay_secs(
+                                        &s,
+                                        s.config.base_interval_secs,
+                                        0,
+                                    );
+                                    s.next_check_at =
+                                        Some(Instant::now() + Duration::from_secs(per_step));
+                                }
+                            }
+                            found
+                        };
+                        let Some((is_item_active, live_target_sizes)) = item_status else {
+                            let _ = proxy.send_event(UserEvent::SyncUi);
+                            continue;
+                        };
+
+                        let diff = if is_item_active {
+                            let tracker = trackers.entry(item_id.clone()).or_default();
+                            Some(tracker.evaluate(&snapshot.sizes, &live_target_sizes))
+                        } else {
+                            None
+                        };
+
                         let urls_to_cache: Vec<String> = snapshot
                             .image_urls
                             .iter()
@@ -988,58 +1117,71 @@ fn spawn_polling_runtime(
                             .cloned()
                             .collect();
 
-                        // Cache all plain product images in background for CORS-free cutout gallery
+                        // Cache all plain product images concurrently in background
                         if !urls_to_cache.is_empty() {
-                            let same_cached = lock_state(&state)
-                                .cached_images
-                                .get(&item_id)
-                                .map(|existing| {
-                                    existing.len() == urls_to_cache.len()
-                                        && existing
-                                            .iter()
-                                            .zip(urls_to_cache.iter())
-                                            .all(|(e, u)| &e.source_url == u)
-                                })
-                                .unwrap_or(false);
-                            if !same_cached {
+                            let should_download = {
+                                let mut s = lock_state(&state);
+                                let already_attempted = s
+                                    .attempted_image_urls
+                                    .get(&item_id)
+                                    .map(|prev| prev == &urls_to_cache)
+                                    .unwrap_or(false);
+                                if !already_attempted {
+                                    s.attempted_image_urls
+                                        .insert(item_id.clone(), urls_to_cache.clone());
+                                    true
+                                } else {
+                                    false
+                                }
+                            };
+                            if should_download {
                                 let i_state = Arc::clone(&state);
+                                let i_cache = Arc::clone(&image_cache);
                                 let i_proxy = proxy.clone();
                                 let i_id = item_id.clone();
                                 let i_url = product_url.clone();
                                 tokio::spawn(async move {
-                                    let mut downloaded = Vec::new();
+                                    let mut handles = Vec::with_capacity(urls_to_cache.len());
                                     for img_url in urls_to_cache {
-                                        if let Some((bytes, content_type)) =
+                                        handles.push(tokio::spawn(async move {
                                             download_product_image(&img_url).await
-                                        {
+                                        }));
+                                    }
+                                    let mut downloaded = Vec::with_capacity(handles.len());
+                                    for handle in handles {
+                                        if let Ok(Some((bytes, content_type))) = handle.await {
                                             downloaded.push(CachedProductImage {
-                                                source_url: img_url,
-                                                bytes,
+                                                bytes: Arc::new(bytes),
                                                 content_type,
                                             });
                                         }
                                     }
-                                    if !downloaded.is_empty() {
-                                        let mut updated = false;
-                                        {
-                                            let mut s = lock_state(&i_state);
-                                            let still_same = s
-                                                .config
-                                                .watchlist
-                                                .iter()
-                                                .any(|w| w.id == i_id && w.url == i_url);
-                                            if still_same {
+                                    let mut updated = false;
+                                    {
+                                        let mut s = lock_state(&i_state);
+                                        let still_same = s
+                                            .config
+                                            .watchlist
+                                            .iter()
+                                            .any(|w| w.id == i_id && w.url == i_url);
+                                        if still_same {
+                                            if downloaded.is_empty() {
+                                                s.attempted_image_urls.remove(&i_id);
+                                            } else {
+                                                let count = downloaded.len();
+                                                write_image_cache(&i_cache)
+                                                    .insert(i_id.clone(), downloaded);
                                                 s.image_seq_counter =
                                                     s.image_seq_counter.saturating_add(1);
                                                 let seq = s.image_seq_counter;
-                                                s.cached_images.insert(i_id.clone(), downloaded);
+                                                s.image_count_by_item.insert(i_id.clone(), count);
                                                 s.image_seq_by_item.insert(i_id, seq);
                                                 updated = true;
                                             }
                                         }
-                                        if updated {
-                                            let _ = i_proxy.send_event(UserEvent::SyncUi);
-                                        }
+                                    }
+                                    if updated {
+                                        let _ = i_proxy.send_event(UserEvent::SyncUi);
                                     }
                                 });
                             }
@@ -1051,6 +1193,8 @@ fn spawn_polling_runtime(
                         let auto_open_on_target;
                         let auto_pause_on_target;
                         let notify_price_drop;
+                        let notify_other_sizes;
+                        let fullscreen_red_alert;
                         let ntfy_topic;
                         let webhook_url;
                         let alarm_ctrl;
@@ -1082,6 +1226,8 @@ fn spawn_polling_runtime(
                             auto_open_on_target = s.config.auto_open_on_target;
                             auto_pause_on_target = s.config.auto_pause_on_target;
                             notify_price_drop = s.config.notify_price_drop;
+                            notify_other_sizes = s.config.notify_other_sizes;
+                            fullscreen_red_alert = s.config.fullscreen_red_alert;
                             ntfy_topic = s.config.ntfy_topic.clone();
                             webhook_url = s.config.webhook_url.clone();
                             alarm_ctrl = s.alarm.clone();
@@ -1097,7 +1243,7 @@ fn spawn_polling_runtime(
                                         snap_price_fmt.clone(),
                                         now_epoch_secs(),
                                     ) {
-                                        if notify_price_drop {
+                                        if is_item_active && notify_price_drop {
                                             let old_fmt = zara_stock_checker::zara::format_price_for_url(
                                                 Some(prev_minor),
                                                 &snap_url,
@@ -1119,56 +1265,64 @@ fn spawn_polling_runtime(
                                 s.push_log(msg, "success");
                             }
 
-                            if diff.trigger_target_red_alert {
-                                let matched = diff.newly_available_target_sizes.join(", ");
-                                s.red_alert_active = true;
-                                s.alert_sizes = diff.newly_available_target_sizes.clone();
-                                s.alert_item_id = Some(item_id.clone());
-                                s.push_log(
-                                    if lang == "tr" {
-                                        format!("Hedef beden ({matched}) stokta: {prod_name}")
+                            if let Some(ref d) = diff {
+                                if d.trigger_target_red_alert {
+                                    let matched = d.newly_available_target_sizes.join(", ");
+                                    s.alert_sizes = d.newly_available_target_sizes.clone();
+                                    s.alert_item_id = Some(item_id.clone());
+                                    if fullscreen_red_alert {
+                                        s.red_alert_active = true;
                                     } else {
-                                        format!("Target size ({matched}) in stock: {prod_name}")
-                                    },
-                                    "success",
-                                );
-                                if auto_pause_on_target {
-                                    if let Some(item) =
-                                        s.config.watchlist.iter_mut().find(|w| w.id == item_id)
-                                    {
-                                        item.paused = true;
+                                        s.set_toast(if lang == "tr" {
+                                            format!("Hedef beden ({matched}) stokta · {prod_name}")
+                                        } else {
+                                            format!("Target size ({matched}) in stock · {prod_name}")
+                                        });
                                     }
-                                    persist_config_snapshot(&s);
-                                }
-                            } else if !diff.newly_available_other_sizes.is_empty() {
-                                let list = diff.newly_available_other_sizes.join(", ");
-                                s.set_toast(if lang == "tr" {
-                                    format!("{list} bedeni stokta · {prod_name}")
-                                } else {
-                                    format!("Size {list} in stock · {prod_name}")
-                                });
-                                s.push_log(
-                                    if lang == "tr" {
-                                        format!("{list} stokta · {prod_name}")
+                                    s.push_log(
+                                        if lang == "tr" {
+                                            format!("Hedef beden ({matched}) stokta: {prod_name}")
+                                        } else {
+                                            format!("Target size ({matched}) in stock: {prod_name}")
+                                        },
+                                        "success",
+                                    );
+                                    if auto_pause_on_target {
+                                        if let Some(item) =
+                                            s.config.watchlist.iter_mut().find(|w| w.id == item_id)
+                                        {
+                                            item.paused = true;
+                                        }
+                                        persist_config_snapshot(&s);
+                                    }
+                                } else if notify_other_sizes
+                                    && !d.newly_available_other_sizes.is_empty()
+                                {
+                                    let list = d.newly_available_other_sizes.join(", ");
+                                    s.set_toast(if lang == "tr" {
+                                        format!("{list} bedeni stokta · {prod_name}")
                                     } else {
-                                        format!("Size {list} available · {prod_name}")
-                                    },
-                                    "success",
-                                );
+                                        format!("Size {list} in stock · {prod_name}")
+                                    });
+                                    s.push_log(
+                                        if lang == "tr" {
+                                            format!("{list} stokta · {prod_name}")
+                                        } else {
+                                            format!("Size {list} available · {prod_name}")
+                                        },
+                                        "success",
+                                    );
+                                }
                             }
 
                             s.snapshots.insert(item_id.clone(), snapshot);
 
                             if s.has_active_runnable_items() {
-                                let delay = compute_next_delay_secs(s.config.base_interval_secs, 0);
-                                let divisor = s
-                                    .config
-                                    .watchlist
-                                    .iter()
-                                    .filter(|w| !w.paused && !w.purchased)
-                                    .count()
-                                    .max(1) as u64;
-                                let per_step = (delay / divisor).max(15);
+                                let per_step = compute_per_step_delay_secs(
+                                    &s,
+                                    s.config.base_interval_secs,
+                                    0,
+                                );
                                 s.next_check_at =
                                     Some(Instant::now() + Duration::from_secs(per_step));
                             }
@@ -1186,55 +1340,73 @@ fn spawn_polling_runtime(
                                 body,
                                 false,
                                 snap_url.clone(),
+                                lang.clone(),
                             );
                         }
 
-                        if diff.trigger_target_red_alert {
-                            alarm_ctrl.trigger_m_alarm(continuous_alarm, sound_muted);
-                            let _ = proxy.send_event(UserEvent::SyncUi);
-                            let _ = proxy.send_event(UserEvent::ActivateRedScreen);
-                            if auto_open_on_target {
-                                let open_url = snap_url.clone();
-                                std::thread::spawn(move || {
-                                    let _ = open::that(&open_url);
-                                });
-                            }
-                            let matched = diff.newly_available_target_sizes.join(", ");
-                            let alert_title = if lang == "tr" {
-                                format!("{matched} BEDENİ STOKTA!")
+                        if let Some(ref d) = diff {
+                            if d.trigger_target_red_alert {
+                                alarm_ctrl.trigger_m_alarm(continuous_alarm, sound_muted);
+                                let _ = proxy.send_event(UserEvent::SyncUi);
+                                if fullscreen_red_alert {
+                                    let _ = proxy.send_event(UserEvent::ActivateRedScreen);
+                                } else {
+                                    let _ = proxy.send_event(UserEvent::NotifyStandardAttention);
+                                }
+                                if auto_open_on_target {
+                                    let open_url = snap_url.clone();
+                                    std::thread::spawn(move || {
+                                        let _ = open::that(&open_url);
+                                    });
+                                }
+                                let matched = d.newly_available_target_sizes.join(", ");
+                                let alert_title = if lang == "tr" {
+                                    format!("{matched} BEDENİ STOKTA!")
+                                } else {
+                                    format!("SIZE {matched} IN STOCK!")
+                                };
+                                let toast_body = format!("{prod_name} — {matched}");
+                                alerts::send_windows_toast(
+                                    &alert_title,
+                                    &toast_body,
+                                    true,
+                                    sound_muted,
+                                );
+                                spawn_remote_notify_task(
+                                    &rt_handle,
+                                    ntfy_topic,
+                                    webhook_url,
+                                    alert_title,
+                                    toast_body,
+                                    true,
+                                    snap_url,
+                                    lang.clone(),
+                                );
+                            } else if notify_other_sizes
+                                && !d.newly_available_other_sizes.is_empty()
+                            {
+                                let list = d.newly_available_other_sizes.join(", ");
+                                let title = "Zara Stock Checker";
+                                let body = format!("{prod_name} — {list}");
+                                let _ = proxy.send_event(UserEvent::SyncUi);
+                                let _ = proxy.send_event(UserEvent::NotifyStandardAttention);
+                                if !sound_muted {
+                                    alerts::play_sound_cue(false);
+                                }
+                                alerts::send_windows_toast(title, &body, false, sound_muted);
+                                spawn_remote_notify_task(
+                                    &rt_handle,
+                                    ntfy_topic,
+                                    webhook_url,
+                                    title.to_string(),
+                                    body,
+                                    false,
+                                    snap_url,
+                                    lang.clone(),
+                                );
                             } else {
-                                format!("SIZE {matched} IN STOCK!")
-                            };
-                            let toast_body = format!("{prod_name} — {matched}");
-                            alerts::send_windows_toast(&alert_title, &toast_body, true, sound_muted);
-                            spawn_remote_notify_task(
-                                &rt_handle,
-                                ntfy_topic,
-                                webhook_url,
-                                alert_title,
-                                toast_body,
-                                true,
-                                snap_url,
-                            );
-                        } else if !diff.newly_available_other_sizes.is_empty() {
-                            let list = diff.newly_available_other_sizes.join(", ");
-                            let title = "Zara Stock Checker";
-                            let body = format!("{prod_name} — {list}");
-                            let _ = proxy.send_event(UserEvent::SyncUi);
-                            let _ = proxy.send_event(UserEvent::NotifyStandardAttention);
-                            if !sound_muted {
-                                alerts::play_sound_cue(false);
+                                let _ = proxy.send_event(UserEvent::SyncUi);
                             }
-                            alerts::send_windows_toast(title, &body, false, sound_muted);
-                            spawn_remote_notify_task(
-                                &rt_handle,
-                                ntfy_topic,
-                                webhook_url,
-                                title.to_string(),
-                                body,
-                                false,
-                                snap_url,
-                            );
                         } else {
                             let _ = proxy.send_event(UserEvent::SyncUi);
                         }
@@ -1244,6 +1416,28 @@ fn spawn_polling_runtime(
                             if let Ok(fresh) = ZaraClient::new() {
                                 client = fresh;
                             }
+                        }
+                        let item_exists = lock_state(&state)
+                            .config
+                            .watchlist
+                            .iter()
+                            .any(|w| w.id == item_id && w.url == product_url);
+                        if !item_exists {
+                            let mut s = lock_state(&state);
+                            s.is_checking = false;
+                            s.checks_total = s.checks_total.saturating_add(1);
+                            s.last_latency_ms = Some(latency_ms);
+                            if s.has_active_runnable_items() {
+                                let delay = compute_per_step_delay_secs(
+                                    &s,
+                                    s.config.base_interval_secs,
+                                    s.consecutive_errors,
+                                );
+                                s.next_check_at = Some(Instant::now() + Duration::from_secs(delay));
+                            }
+                            drop(s);
+                            let _ = proxy.send_event(UserEvent::SyncUi);
+                            continue;
                         }
                         let mut trigger_watchdog = false;
                         let sound_muted;
@@ -1266,7 +1460,8 @@ fn spawn_polling_runtime(
                                 s.watchdog_alerted = true;
                                 trigger_watchdog = true;
                             }
-                            let delay = compute_next_delay_secs(
+                            let delay = compute_per_step_delay_secs(
+                                &s,
                                 s.config.base_interval_secs,
                                 s.consecutive_errors,
                             );
@@ -1276,7 +1471,10 @@ fn spawn_polling_runtime(
                             sound_muted = s.config.sound_muted;
                             ntfy_topic = s.config.ntfy_topic.clone();
                             webhook_url = s.config.webhook_url.clone();
-                            s.push_log(format!("{err} · {delay}s"), "error");
+                            s.push_log(
+                                format!("{} · {delay}s", err.display_localized(&lang)),
+                                "error",
+                            );
                         }
                         let _ = proxy.send_event(UserEvent::SyncUi);
                         if trigger_watchdog {
@@ -1299,6 +1497,7 @@ fn spawn_polling_runtime(
                                 body.to_string(),
                                 false,
                                 product_url,
+                                lang,
                             );
                         }
                     }
@@ -1325,7 +1524,7 @@ fn main() {
     config.normalize();
     if let Some(arg) = std::env::args().nth(1) {
         if is_valid_zara_url(&arg) && !config.watchlist.iter().any(|w| w.url == arg.trim()) {
-            let id = format!("item-{}", config.watchlist.len() + 1);
+            let id = config.next_unique_item_id();
             let item = WatchedItem::new(id.clone(), arg, vec!["M".to_string()]);
             config.watchlist.push(item);
             config.active_item_id = Some(id);
@@ -1412,46 +1611,26 @@ fn main() {
     };
     power::apply_sleep_prevention(should_prevent_sleep);
 
+    let image_cache: ImageCacheMap = Arc::new(RwLock::new(HashMap::new()));
     let wake_notify = Arc::new(Notify::new());
-    let reset_tracker_flag = Arc::new(AtomicBool::new(false));
     let rt_handle = spawn_polling_runtime(
         Arc::clone(&shared_state),
+        Arc::clone(&image_cache),
         proxy.clone(),
         Arc::clone(&wake_notify),
-        Arc::clone(&reset_tracker_flag),
     );
 
-    // Hidden WebView2 fallback browser
+    // Lazy WebView2 fallback state (initialized only if direct HTTP faces persistent challenge)
     let fallback_pending: Arc<Mutex<Option<FallbackPending>>> = Arc::new(Mutex::new(None));
-    let mut fallback_web_context = WebContext::new(webview_data_dir("WebView2Fallback"));
-    let fallback_window = WindowBuilder::new()
-        .with_title("Inditex Fallback")
-        .with_inner_size(LogicalSize::new(960.0, 720.0))
-        .with_visible(false)
-        .build(&event_loop)
-        .ok();
-    let fallback_webview = fallback_window.as_ref().and_then(|fw| {
-        let pending_cb = Arc::clone(&fallback_pending);
-        WebViewBuilder::with_web_context(&mut fallback_web_context)
-            .with_initialization_script(FALLBACK_INIT_SCRIPT)
-            .with_ipc_handler(move |request| {
-                let raw = request.body().to_string();
-                if raw.trim().is_empty() || !raw.contains("\"product\"") {
-                    return;
-                }
-                if let Some(pending) = pending_cb.lock().ok().and_then(|mut guard| guard.take()) {
-                    let _ = pending.tx.send(Ok(raw));
-                }
-            })
-            .build(fw)
-            .ok()
-    });
+    let mut fallback_web_context: Option<WebContext> = None;
+    let mut fallback_instance: Option<(Window, WebView)> = None;
 
     let proto_state = Arc::clone(&shared_state);
+    let proto_cache = Arc::clone(&image_cache);
     let ipc_state = Arc::clone(&shared_state);
+    let ipc_cache = Arc::clone(&image_cache);
     let ipc_proxy = proxy.clone();
     let ipc_wake = Arc::clone(&wake_notify);
-    let ipc_reset = Arc::clone(&reset_tracker_flag);
     let ipc_rt = rt_handle.clone();
 
     let mut web_context = WebContext::new(webview_data_dir("WebView2"));
@@ -1482,10 +1661,11 @@ fn main() {
                     .unwrap_or(0);
                 let id_opt = parse_query_param(query, "id");
                 let cached_opt = {
-                    let s = lock_state(&proto_state);
-                    let target_id = id_opt.or_else(|| s.config.active_item_id.clone());
+                    let target_id =
+                        id_opt.or_else(|| lock_state(&proto_state).config.active_item_id.clone());
+                    let guard = read_image_cache(&proto_cache);
                     target_id
-                        .and_then(|id| s.cached_images.get(&id))
+                        .and_then(|id| guard.get(&id))
                         .and_then(|list| list.get(idx))
                         .cloned()
                 };
@@ -1495,7 +1675,7 @@ fn main() {
                         .header("Content-Type", img.content_type)
                         .header("Cache-Control", "no-store")
                         .header("Access-Control-Allow-Origin", "*")
-                        .body(std::borrow::Cow::Owned(img.bytes))
+                        .body(std::borrow::Cow::Owned((*img.bytes).clone()))
                         .unwrap();
                 }
                 return wry::http::Response::builder()
@@ -1539,14 +1719,23 @@ fn main() {
                     {
                         let mut s = lock_state(&ipc_state);
                         if !s.config.watchlist.is_empty() && !s.is_checking {
-                            let cooldown = s
+                            let remaining_cooldown = s
                                 .last_manual_check_at
-                                .map(|t| {
-                                    t.elapsed() < Duration::from_secs(MANUAL_CHECK_COOLDOWN_SECS)
+                                .and_then(|t| {
+                                    Duration::from_secs(MANUAL_CHECK_COOLDOWN_SECS)
+                                        .checked_sub(t.elapsed())
                                 })
-                                .unwrap_or(false);
-                            if !cooldown {
+                                .map(|d| d.as_secs().max(1));
+                            if let Some(secs) = remaining_cooldown {
+                                let msg = if s.lang() == "tr" {
+                                    format!("Lütfen {secs} sn bekleyin")
+                                } else {
+                                    format!("Please wait {secs}s")
+                                };
+                                s.set_toast(msg);
+                            } else {
                                 s.global_paused = false;
+                                s.priority_item_id = s.config.active_item_id.clone();
                                 s.last_manual_check_at = Some(Instant::now());
                                 s.next_check_at = None;
                                 wake = true;
@@ -1564,7 +1753,8 @@ fn main() {
                             let mut s = lock_state(&ipc_state);
                             s.config.base_interval_secs = seconds;
                             if s.has_active_runnable_items() && !s.is_checking {
-                                let d = compute_next_delay_secs(seconds, s.consecutive_errors);
+                                let d =
+                                    compute_per_step_delay_secs(&s, seconds, s.consecutive_errors);
                                 s.next_check_at = Some(Instant::now() + Duration::from_secs(d));
                             }
                             persist_config_snapshot(&s);
@@ -1630,6 +1820,28 @@ fn main() {
                         s.alarm.stop();
                     }
                     persist_config_snapshot(&s);
+                    let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                }
+                IpcCommand::ToggleNotifyOtherSizes => {
+                    let mut s = lock_state(&ipc_state);
+                    s.config.notify_other_sizes = !s.config.notify_other_sizes;
+                    persist_config_snapshot(&s);
+                    let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                }
+                IpcCommand::ToggleFullscreenRedAlert => {
+                    let mut was_red = false;
+                    {
+                        let mut s = lock_state(&ipc_state);
+                        s.config.fullscreen_red_alert = !s.config.fullscreen_red_alert;
+                        if !s.config.fullscreen_red_alert && s.red_alert_active {
+                            s.red_alert_active = false;
+                            was_red = true;
+                        }
+                        persist_config_snapshot(&s);
+                    }
+                    if was_red {
+                        let _ = ipc_proxy.send_event(UserEvent::DeactivateRedScreen);
+                    }
                     let _ = ipc_proxy.send_event(UserEvent::SyncUi);
                 }
                 IpcCommand::MuteActiveAlarm => {
@@ -1725,6 +1937,7 @@ fn main() {
                                 .find(|w| w.url == trimmed)
                                 .map(|w| w.id.clone())
                             {
+                                s.priority_item_id = Some(existing.clone());
                                 s.config.active_item_id = Some(existing);
                             } else {
                                 let new_id = s.next_item_id();
@@ -1734,6 +1947,7 @@ fn main() {
                                 let added_lbl =
                                     tr(s.lang(), "Ürün eklendi", "Product added").to_string();
                                 s.config.watchlist.push(item);
+                                s.priority_item_id = Some(new_id.clone());
                                 s.config.active_item_id = Some(new_id);
                                 s.config.product_url = trimmed;
                                 s.push_log(format!("{added_lbl} ({brand})"), "info");
@@ -1752,26 +1966,59 @@ fn main() {
                 }
                 IpcCommand::SelectProduct { id } => {
                     let mut s = lock_state(&ipc_state);
-                    if s.config.watchlist.iter().any(|w| w.id == id) {
+                    if let Some((url, sizes)) = s
+                        .config
+                        .watchlist
+                        .iter()
+                        .find(|w| w.id == id)
+                        .map(|w| (w.url.clone(), w.target_sizes.clone()))
+                    {
                         s.config.active_item_id = Some(id);
+                        s.config.product_url = url;
+                        s.config.target_sizes = sizes;
                         persist_config_snapshot(&s);
                     }
                     let _ = ipc_proxy.send_event(UserEvent::SyncUi);
                 }
                 IpcCommand::RemoveProduct { id } => {
+                    let mut was_red = false;
                     {
                         let mut s = lock_state(&ipc_state);
                         s.config.watchlist.retain(|w| w.id != id);
                         s.snapshots.remove(&id);
-                        s.cached_images.remove(&id);
+                        write_image_cache(&ipc_cache).remove(&id);
+                        s.image_count_by_item.remove(&id);
+                        s.attempted_image_urls.remove(&id);
                         s.image_seq_by_item.remove(&id);
+                        if s.priority_item_id.as_deref() == Some(id.as_str()) {
+                            s.priority_item_id = None;
+                        }
+                        if s.alert_item_id.as_deref() == Some(id.as_str()) {
+                            was_red = s.red_alert_active;
+                            s.red_alert_active = false;
+                            s.alert_item_id = None;
+                            s.alarm.stop();
+                        }
                         if s.config.active_item_id.as_deref() == Some(id.as_str()) {
                             s.config.active_item_id =
                                 s.config.watchlist.first().map(|w| w.id.clone());
                         }
+                        if let Some((url, sizes)) = s
+                            .config
+                            .active_item()
+                            .map(|a| (a.url.clone(), a.target_sizes.clone()))
+                        {
+                            s.config.product_url = url;
+                            s.config.target_sizes = sizes;
+                        } else {
+                            s.config.product_url.clear();
+                            s.next_check_at = None;
+                        }
                         persist_config_snapshot(&s);
                     }
-                    ipc_reset.store(true, Ordering::Release);
+                    if was_red {
+                        let _ = ipc_proxy.send_event(UserEvent::DeactivateRedScreen);
+                    }
                     let _ = ipc_proxy.send_event(UserEvent::SyncUi);
                 }
                 IpcCommand::ToggleItemPause { id } => {
@@ -1845,15 +2092,24 @@ fn main() {
                     let _ = ipc_proxy.send_event(UserEvent::SyncUi);
                 }
                 IpcCommand::ClearCache => {
-                    if let Some(fb_dir) = webview_data_dir("WebView2Fallback") {
-                        let _ = std::fs::remove_dir_all(fb_dir);
+                    {
+                        let mut s = lock_state(&ipc_state);
+                        let lang = s.lang().to_string();
+                        write_image_cache(&ipc_cache).clear();
+                        s.image_count_by_item.clear();
+                        s.attempted_image_urls.clear();
+                        s.image_seq_by_item.clear();
+                        s.set_toast(tr(&lang, "Önbellek temizlendi", "Cache cleared"));
+                        s.push_log(
+                            tr(
+                                &lang,
+                                "Görsel ve tarayıcı önbelleği temizlendi",
+                                "Image and browser cache cleared",
+                            ),
+                            "info",
+                        );
                     }
-                    let mut s = lock_state(&ipc_state);
-                    let lang = s.lang().to_string();
-                    s.cached_images.clear();
-                    s.image_seq_by_item.clear();
-                    s.set_toast(tr(&lang, "Önbellek temizlendi", "Cache cleared"));
-                    s.push_log(tr(&lang, "Görsel ve tarayıcı önbelleği temizlendi", "Image and browser cache cleared"), "info");
+                    let _ = ipc_proxy.send_event(UserEvent::ResetFallbackBrowser);
                     let _ = ipc_proxy.send_event(UserEvent::SyncUi);
                 }
                 IpcCommand::SaveRemoteNotify {
@@ -1906,20 +2162,22 @@ fn main() {
                         let st = Arc::clone(&ipc_state);
                         let px = ipc_proxy.clone();
                         ipc_rt.spawn(async move {
-                            let rep = send_remote_notification(
+                            let rep = send_remote_notification_localized(
                                 &ntfy_topic,
                                 &webhook_url,
                                 "Zara Stock Checker Test",
                                 tr(&lang, "Telefon bildirimi çalışıyor.", "Remote notifications are working."),
                                 false,
                                 &prod_url,
+                                &lang,
                             )
                             .await;
                             let mut s = lock_state(&st);
                             if rep.succeeded > 0 && rep.errors.is_empty() {
                                 s.set_toast(tr(&lang, "Test bildirimi gönderildi", "Test notification sent"));
                             } else {
-                                s.set_toast(format!("Error: {}", rep.errors.join(" · ")));
+                                let prefix = tr(&lang, "Hata", "Error");
+                                s.set_toast(format!("{prefix}: {}", rep.errors.join(" · ")));
                             }
                             let _ = px.send_event(UserEvent::SyncUi);
                         });
@@ -1951,9 +2209,14 @@ fn main() {
                     let _ = ipc_proxy.send_event(UserEvent::SyncUi);
                 }
                 IpcCommand::OpenExternalUrl { url } => {
-                    if url.starts_with("https://") {
+                    let trimmed = url.trim();
+                    let is_valid = url::Url::parse(trimmed)
+                        .ok()
+                        .map(|u| u.scheme() == "https" && u.host_str().is_some())
+                        .unwrap_or(false);
+                    if is_valid {
                         let _ = ipc_proxy.send_event(UserEvent::OpenUrl {
-                            url,
+                            url: trimmed.to_string(),
                             deactivate_red: false,
                         });
                     }
@@ -2015,36 +2278,62 @@ fn main() {
     // Without a working tray icon, hiding the window would make the app unreachable.
     let has_tray = tray_icon.is_some();
     let _tray_guard = tray_icon;
+    let mut last_sleep_prevented = should_prevent_sleep;
 
-    event_loop.run(move |event, _, control_flow| {
+    event_loop.run(move |event, elwt, control_flow| {
         *control_flow = ControlFlow::Wait;
 
         match event {
             Event::UserEvent(UserEvent::SyncUi) => {
+                let desired_sleep = {
+                    let s = lock_state(&shared_state);
+                    s.config.prevent_sleep && s.has_active_runnable_items()
+                };
+                if desired_sleep != last_sleep_prevented {
+                    power::apply_sleep_prevention(desired_sleep);
+                    last_sleep_prevented = desired_sleep;
+                }
                 push_state_to_webview(&webview, &shared_state);
             }
             Event::UserEvent(UserEvent::ShowMainWindow) => {
+                #[cfg(windows)]
+                alerts::restore_if_minimized(window.hwnd());
                 window.set_visible(true);
                 window.set_minimized(false);
                 window.set_focus();
                 push_state_to_webview(&webview, &shared_state);
             }
             Event::UserEvent(UserEvent::TrayCheckNow) => {
-                {
+                let should_wake = {
                     let mut s = lock_state(&shared_state);
-                    s.global_paused = false;
-                    s.next_check_at = None;
+                    if !s.config.watchlist.is_empty() && !s.is_checking {
+                        s.global_paused = false;
+                        s.priority_item_id = s.config.active_item_id.clone();
+                        s.next_check_at = None;
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if should_wake {
+                    wake_notify.notify_one();
                 }
-                wake_notify.notify_one();
                 push_state_to_webview(&webview, &shared_state);
             }
             Event::UserEvent(UserEvent::TrayTogglePauseAll) => {
-                {
+                let desired_sleep = {
                     let mut s = lock_state(&shared_state);
                     s.global_paused = !s.global_paused;
-                    if !s.global_paused {
+                    if s.global_paused {
+                        s.next_check_at = None;
+                    } else {
                         s.next_check_at = Some(Instant::now());
                     }
+                    s.config.prevent_sleep && s.has_active_runnable_items()
+                };
+                if desired_sleep != last_sleep_prevented {
+                    power::apply_sleep_prevention(desired_sleep);
+                    last_sleep_prevented = desired_sleep;
                 }
                 wake_notify.notify_one();
                 push_state_to_webview(&webview, &shared_state);
@@ -2087,11 +2376,85 @@ fn main() {
             }
             Event::UserEvent(UserEvent::ApplySleepPrevention(prevent)) => {
                 power::apply_sleep_prevention(prevent);
+                last_sleep_prevented = prevent;
+            }
+            Event::UserEvent(UserEvent::ClearFallbackPage) => {
+                if let Some((_, ref fb)) = fallback_instance {
+                    let _ = fb.load_url("about:blank");
+                }
+            }
+            Event::UserEvent(UserEvent::ResetFallbackBrowser) => {
+                if let Ok(mut guard) = fallback_pending.lock() {
+                    *guard = None;
+                }
+                fallback_instance = None;
+                fallback_web_context = None;
+                if let Some(fb_dir) = webview_data_dir("WebView2Fallback") {
+                    let _ = std::fs::remove_dir_all(fb_dir);
+                }
             }
             Event::UserEvent(UserEvent::FetchViaWebView { ajax_url, resp_tx }) => {
-                if let Some(ref fb) = fallback_webview {
+                if fallback_instance.is_none() {
+                    let ctx = fallback_web_context
+                        .get_or_insert_with(|| WebContext::new(webview_data_dir("WebView2Fallback")));
+                    let pending_cb = Arc::clone(&fallback_pending);
+                    let fb_proxy = proxy.clone();
+                    fallback_instance = WindowBuilder::new()
+                        .with_title("Inditex Fallback")
+                        .with_inner_size(LogicalSize::new(960.0, 720.0))
+                        .with_visible(false)
+                        .build(elwt)
+                        .ok()
+                        .and_then(|fw| {
+                            let fb = WebViewBuilder::with_web_context(ctx)
+                                .with_initialization_script(FALLBACK_INIT_SCRIPT)
+                                .with_ipc_handler(move |request| {
+                                    let raw = request.body();
+                                    let (source_url, body) =
+                                        match serde_json::from_str::<FallbackIpcMessage>(raw) {
+                                            Ok(msg) => (Some(msg.url), msg.body),
+                                            Err(_) => (None, raw.to_string()),
+                                        };
+                                    if body.trim().is_empty() || !body.contains("\"product\"") {
+                                        return;
+                                    }
+                                    if let Ok(mut guard) = pending_cb.lock() {
+                                        let matches_expected = match (&*guard, &source_url) {
+                                            (Some(pending), Some(src)) => {
+                                                let src_path = url::Url::parse(src)
+                                                    .ok()
+                                                    .map(|u| u.path().to_string())
+                                                    .unwrap_or_default();
+                                                pending.expected_path.is_empty()
+                                                    || src_path == pending.expected_path
+                                            }
+                                            (Some(_), None) => true,
+                                            (None, _) => false,
+                                        };
+                                        if matches_expected {
+                                            if let Some(pending) = guard.take() {
+                                                let _ = pending.tx.send(Ok(body));
+                                                let _ = fb_proxy
+                                                    .send_event(UserEvent::ClearFallbackPage);
+                                            }
+                                        }
+                                    }
+                                })
+                                .build(&fw)
+                                .ok()?;
+                            Some((fw, fb))
+                        });
+                }
+                if let Some((_, ref fb)) = fallback_instance {
+                    let expected_path = url::Url::parse(&ajax_url)
+                        .ok()
+                        .map(|u| u.path().to_string())
+                        .unwrap_or_default();
                     if let Ok(mut guard) = fallback_pending.lock() {
-                        *guard = Some(FallbackPending { tx: resp_tx });
+                        *guard = Some(FallbackPending {
+                            expected_path,
+                            tx: resp_tx,
+                        });
                     }
                     let _ = fb.load_url(&ajax_url);
                 } else {
@@ -2129,6 +2492,20 @@ fn main() {
                 ..
             } => {
                 if has_tray {
+                    let was_red = {
+                        let mut s = lock_state(&shared_state);
+                        if s.red_alert_active || s.alarm.is_ringing() {
+                            s.red_alert_active = false;
+                            s.alarm.stop();
+                            true
+                        } else {
+                            false
+                        }
+                    };
+                    if was_red {
+                        deactivate_red_screen(&window);
+                        push_state_to_webview(&webview, &shared_state);
+                    }
                     // Hide to system tray so monitoring continues quietly in background
                     window.set_visible(false);
                 } else {

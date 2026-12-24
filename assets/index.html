@@ -32,6 +32,12 @@
       --error: #F29CA6;
       --critical-top: #B8142E;
       --critical-bottom: #8C0D22;
+      --tile-hover: #1B1318;
+      --target-bg: rgba(242, 184, 198, 0.065);
+      --target-pill-bg: rgba(242, 184, 198, 0.14);
+      --switch-off: #3A2C34;
+      --switch-knob: #C9BDC2;
+      --stage-ctrl-bg: rgba(22, 16, 20, 0.78);
       --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
       --font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
       --radius-lg: 16px;
@@ -64,6 +70,12 @@
       --error: #E5E5E5;
       --critical-top: #0A0A0A;
       --critical-bottom: #000000;
+      --tile-hover: #141414;
+      --target-bg: rgba(255, 255, 255, 0.07);
+      --target-pill-bg: rgba(255, 255, 255, 0.14);
+      --switch-off: #2B2B2B;
+      --switch-knob: #BDBDBD;
+      --stage-ctrl-bg: rgba(10, 10, 10, 0.82);
     }
 
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -313,7 +325,7 @@
       width: 32px;
       height: 32px;
       border-radius: 999px;
-      background: rgba(22, 16, 20, 0.78);
+      background: var(--stage-ctrl-bg);
       border: 1px solid var(--border-strong);
       color: var(--text);
       display: inline-flex;
@@ -327,7 +339,7 @@
       pointer-events: none;
       padding: 3px 10px;
       border-radius: 999px;
-      background: rgba(22, 16, 20, 0.76);
+      background: var(--stage-ctrl-bg);
       border: 1px solid var(--border);
       font-size: 11.5px;
       color: var(--text);
@@ -429,8 +441,8 @@
       text-align: left;
       transition: border-color var(--ease), background var(--ease);
     }
-    .size-tile:hover { border-color: var(--border-strong); background: #1B1318; }
-    .size-tile.target { border-color: var(--primary); background: rgba(242, 184, 198, 0.065); }
+    .size-tile:hover { border-color: var(--border-strong); background: var(--tile-hover); }
+    .size-tile.target { border-color: var(--primary); background: var(--target-bg); }
     .size-tile-top { width: 100%; display: flex; align-items: center; justify-content: space-between; }
     .size-name { font-size: clamp(18px, 1.3vw, 23px); font-weight: 700; }
     .target-pill {
@@ -441,7 +453,7 @@
       color: var(--primary);
       padding: 2px 7px;
       border-radius: 999px;
-      background: rgba(242, 184, 198, 0.14);
+      background: var(--target-pill-bg);
     }
     .size-status { font-size: 11.5px; font-weight: 500; padding: 3px 9px; border-radius: 999px; }
     .size-status.in_stock { color: var(--in-stock); background: var(--in-stock-bg); }
@@ -485,36 +497,6 @@
       letter-spacing: -0.01em;
     }
 
-    /* Gallery Tab (All tracked items showcase) */
-    .gallery-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-      gap: 12px;
-    }
-    .gallery-card {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-md);
-      padding: 10px;
-      text-align: left;
-      transition: border-color var(--ease);
-    }
-    .gallery-card:hover { border-color: var(--primary); }
-    .gallery-thumb {
-      aspect-ratio: 3 / 4;
-      border-radius: 8px;
-      background: radial-gradient(circle at 50% 42%, var(--stage-top) 0%, var(--stage-bottom) 85%);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      overflow: hidden;
-      padding: 8px;
-      margin-bottom: 8px;
-    }
-    .gallery-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
-    .gallery-card strong { display: block; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .gallery-card span { font-size: 11px; color: var(--muted); }
-
     /* Schedule & Price History Rows */
     .interval-pills {
       display: inline-flex;
@@ -534,6 +516,27 @@
       color: var(--muted);
     }
     .interval-pills button.active { background: var(--surface-elevated); color: var(--primary); }
+
+    .seg-pills {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      padding: 4px;
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      gap: 4px;
+    }
+    .seg-pills button {
+      height: 30px;
+      padding: 0 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+      transition: background var(--ease), color var(--ease);
+    }
+    .seg-pills button:hover { color: var(--text); }
+    .seg-pills button.active { background: var(--surface-elevated); color: var(--primary); font-weight: 600; }
 
     .diag-list { border-top: 1px solid var(--border); }
     .diag-row {
@@ -695,8 +698,8 @@
     }
     .toggle-copy strong { display: block; font-size: 12.5px; font-weight: 500; }
     .toggle-copy span { display: block; font-size: 11px; color: var(--muted); }
-    .switch { position: relative; width: 34px; height: 19px; border-radius: 999px; background: #3A2C34; flex-shrink: 0; transition: background var(--ease); }
-    .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 13px; height: 13px; border-radius: 50%; background: #C9BDC2; transition: transform var(--ease), background var(--ease); }
+    .switch { position: relative; width: 34px; height: 19px; border-radius: 999px; background: var(--switch-off); flex-shrink: 0; transition: background var(--ease); }
+    .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 13px; height: 13px; border-radius: 50%; background: var(--switch-knob); transition: transform var(--ease), background var(--ease); }
     .switch.on { background: var(--primary); }
     .switch.on::after { transform: translateX(15px); background: var(--on-primary); }
     .btn-row { display: flex; gap: 8px; }
@@ -724,7 +727,7 @@
     .alert-meta { font-size: 14px; opacity: 0.9; }
     .alert-bar { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; padding: 8px; border-radius: 999px; background: rgba(20, 4, 8, 0.44); border: 1px solid rgba(255, 255, 255, 0.22); }
     .alert-bar .btn { border-radius: 999px; height: 40px; padding: 0 20px; }
-    .alert-bar .btn-white { background: #FFFFFF; color: #8C0D22; font-weight: 700; }
+    .alert-bar .btn-white { background: #FFFFFF; color: var(--critical-bottom); font-weight: 700; }
     .alert-bar .btn-outline-white { border: 1px solid rgba(255, 255, 255, 0.38); color: #FFFFFF; }
 
     .toast {
@@ -831,7 +834,6 @@
       <section class="card">
         <nav class="tab-bar" role="tablist">
           <button type="button" class="tab-btn active" data-tab="sizes" id="tab-btn-sizes">Sizes</button>
-          <button type="button" class="tab-btn" data-tab="gallery" id="tab-btn-gallery">Gallery</button>
           <button type="button" class="tab-btn" data-tab="prices" id="tab-btn-prices">Prices</button>
           <button type="button" class="tab-btn" data-tab="schedule" id="tab-btn-schedule">Schedule</button>
           <button type="button" class="tab-btn" data-tab="activity" id="tab-btn-activity">Activity</button>
@@ -850,12 +852,6 @@
               </div>
               <div class="countdown-pill tabular" id="next-check-text">—</div>
             </div>
-          </div>
-
-          <!-- Gallery Tab -->
-          <div class="tab-panel" id="panel-gallery" hidden>
-            <p class="section-hint" id="gallery-hint">All tracked products shown with their cleaned plain photo</p>
-            <div class="gallery-grid" id="gallery-grid"></div>
           </div>
 
           <!-- Price History Tab -->
@@ -991,7 +987,7 @@
       <div class="drawer-head">
         <div>
           <h2 id="st-heading">Settings</h2>
-          <span class="mono" id="st-version" style="font-size:11.5px; color:var(--muted);">v1.0.1</span>
+          <span class="mono" id="st-version" style="font-size:11.5px; color:var(--muted);">v1.0.2</span>
         </div>
         <button type="button" class="icon-btn" id="btn-close-settings">✕</button>
       </div>
@@ -1000,11 +996,14 @@
         <div class="toggle-list">
           <div class="toggle-item" id="tg-sound"><div class="toggle-copy"><strong id="tg-sound-t">Sound alert</strong><span id="tg-sound-d">Audio cues on restocks</span></div><span class="switch" id="sw-sound"></span></div>
           <div class="toggle-item" id="tg-continuous"><div class="toggle-copy"><strong id="tg-cont-t">Continuous alarm</strong><span id="tg-cont-d">Repeat until dismissed</span></div><span class="switch" id="sw-continuous"></span></div>
+          <div class="toggle-item" id="tg-othersizes"><div class="toggle-copy"><strong id="tg-other-t">Alert on other sizes</strong><span id="tg-other-d">Notify when non-target sizes restock</span></div><span class="switch" id="sw-othersizes"></span></div>
+          <div class="toggle-item" id="tg-fullscreen"><div class="toggle-copy"><strong id="tg-fs-t">Full-screen red alert</strong><span id="tg-fs-d">Open full-screen overlay on target restock</span></div><span class="switch" id="sw-fullscreen"></span></div>
           <div class="toggle-item" id="tg-pricedrop"><div class="toggle-copy"><strong id="tg-pd-t">Price drop alerts</strong><span id="tg-pd-d">Notify when tracked items get cheaper</span></div><span class="switch" id="sw-pricedrop"></span></div>
           <div class="toggle-item" id="tg-sleep"><div class="toggle-copy"><strong id="tg-sleep-t">Keep PC awake</strong><span id="tg-sleep-d">Prevent sleep while active</span></div><span class="switch" id="sw-sleep"></span></div>
           <div class="toggle-item" id="tg-autoopen"><div class="toggle-copy"><strong id="tg-ao-t">Auto-open product page</strong><span id="tg-ao-d">Open browser on target restock</span></div><span class="switch" id="sw-autoopen"></span></div>
           <div class="toggle-item" id="tg-autopause"><div class="toggle-copy"><strong id="tg-ap-t">Auto-pause after target alert</strong><span id="tg-ap-d">Pause item after catching stock</span></div><span class="switch" id="sw-autopause"></span></div>
           <div class="toggle-item" id="tg-minimized"><div class="toggle-copy"><strong id="tg-min-t">Start minimized to tray</strong><span id="tg-min-d">Launch quietly in Windows system tray</span></div><span class="switch" id="sw-minimized"></span></div>
+          <div class="toggle-item" id="tg-updates"><div class="toggle-copy"><strong id="tg-upd-t">Automatic update check</strong><span id="tg-upd-d">Check GitHub Releases for new versions</span></div><span class="switch" id="sw-updates"></span></div>
         </div>
       </div>
       <div>
@@ -1025,6 +1024,15 @@
             </span>
           </button>
         </div>
+      </div>
+      <div>
+        <div class="drawer-sec" id="st-sec-cutout">Studio Cutout</div>
+        <div class="seg-pills" id="cutout-pills">
+          <button type="button" data-cutout-mode="original" id="co-btn-orig">Original</button>
+          <button type="button" data-cutout-mode="balanced" id="co-btn-bal">Balanced</button>
+          <button type="button" data-cutout-mode="strong" id="co-btn-strong">Strong</button>
+        </div>
+        <p class="field-hint" id="st-cutout-hint">Strong mode removes white backdrop and floor shadows automatically.</p>
       </div>
       <div>
         <div class="drawer-sec" id="st-sec-remote">Remote Notifications</div>
@@ -1098,12 +1106,10 @@
           copied: 'Link copied to clipboard',
           remove: 'Remove',
           tabSizes: 'Sizes',
-          tabGallery: 'Gallery',
           tabPrices: 'Prices',
           tabSchedule: 'Schedule',
           tabActivity: 'Activity',
           sizesHint: 'Click any size to mark it as a critical red-alert target',
-          galleryHint: 'Cleaned plain product photos across your watchlist',
           pricesHint: 'Recorded price history for the selected product',
           scheduleHint: 'Sequential checks with ±20% jitter across active products',
           noPrices: 'No price records yet.',
@@ -1160,10 +1166,19 @@
           stHeading: 'Settings',
           stAlerts: 'Alerts & Behavior',
           stTheme: 'Theme',
+          stCutout: 'Studio Cutout',
+          coOrig: 'Original',
+          coBal: 'Balanced',
+          coStrong: 'Strong',
+          coHintOriginal: 'Shows original studio photos without cutting out the background.',
+          coHintBalanced: 'Removes white backdrop and soft shadows while being extra gentle on light fabrics.',
+          coHintStrong: 'Removes white backdrop, floor cast shadows, and edge halos automatically.',
           stRemote: 'Remote Notifications',
           stMaint: 'Maintenance & Tests',
           tgSoundT: 'Sound alert', tgSoundD: 'Audio cues on restocks',
           tgContT: 'Continuous alarm', tgContD: 'Repeat until dismissed',
+          tgOtherT: 'Alert on other sizes', tgOtherD: 'Notify when non-target sizes restock',
+          tgFsT: 'Full-screen red alert', tgFsD: 'Open full-screen overlay on target restock',
           tgPdT: 'Price drop alerts', tgPdD: 'Notify when tracked items get cheaper',
           tgSleepT: 'Keep PC awake', tgSleepD: 'Prevent sleep while active',
           tgAoT: 'Auto-open product page', tgAoD: 'Open browser on target restock',
@@ -1197,12 +1212,10 @@
           copied: 'Ürün linki kopyalandı',
           remove: 'Kaldır',
           tabSizes: 'Bedenler',
-          tabGallery: 'Galeri',
           tabPrices: 'Fiyatlar',
           tabSchedule: 'Zamanlama',
           tabActivity: 'Hareketler',
           sizesHint: 'Kırmızı alarm hedefi yapmak için bedene tıklayın',
-          galleryHint: 'Takip listenizdeki tüm ürünlerin arkaplanı temizlenmiş görselleri',
           pricesHint: 'Seçili ürün için kaydedilen fiyat geçmişi',
           scheduleHint: 'Aktif ürünler sırayla ve ±%20 rastgele sapmayla kontrol edilir',
           noPrices: 'Henüz fiyat kaydı yok.',
@@ -1259,10 +1272,19 @@
           stHeading: 'Ayarlar',
           stAlerts: 'Uyarılar ve Davranış',
           stTheme: 'Tema',
+          stCutout: 'Görsel Arkaplan Kesimi',
+          coOrig: 'Orijinal',
+          coBal: 'Dengeli',
+          coStrong: 'Güçlü',
+          coHintOriginal: 'Arkaplan kesimi yapmadan orijinal stüdyo fotoğrafını gösterir.',
+          coHintBalanced: 'Beyaz arkaplanı ve hafif gölgeleri temizler; çok açık kumaşlarda ekstra güvenlidir.',
+          coHintStrong: 'Beyaz arkaplanı, zemin/döküm gölgelerini ve kenar halelerini otomatik temizler.',
           stRemote: 'Uzak Bildirimler',
           stMaint: 'Bakım ve Testler',
           tgSoundT: 'Sesli alarm', tgSoundD: 'Stok geldiğinde sesli uyarı',
           tgContT: 'Sürekli alarm', tgContD: 'Kapatılana kadar tekrarla',
+          tgOtherT: 'Diğer bedenler için uyar', tgOtherD: 'Hedef dışındaki bedenler gelince de bildir',
+          tgFsT: 'Tam ekran kırmızı alarm', tgFsD: 'Hedef beden gelince ekranı kaplayan alarmı aç',
           tgPdT: 'Fiyat düşüş bildirimi', tgPdD: 'İzlenen ürün ucuzlayınca uyar',
           tgSleepT: 'Bilgisayarı uyanık tut', tgSleepD: 'Takip aktifken uyku modunu engelle',
           tgAoT: 'Sayfayı otomatik aç', tgAoD: 'Hedef beden gelince tarayıcıda aç',
@@ -1297,115 +1319,363 @@
         toastTimer = setTimeout(function () { el.hidden = true; }, 3500);
       }
 
-      /* v2 Color-Bleed Defringe Cutout (visually verified: removes studio gradient + shadow, zero white halo, preserves inner cream/white details) */
-      function removeBackgroundV2(imgEl) {
+      function getCutoutMode() {
+        try {
+          var m = localStorage.getItem('zara_cutout_mode');
+          if (m === 'original' || m === 'balanced' || m === 'strong') return m;
+        } catch (_) {}
+        return 'strong';
+      }
+
+      function syncCutoutModeUI() {
+        var mode = getCutoutMode();
+        document.querySelectorAll('[data-cutout-mode]').forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-cutout-mode') === mode);
+        });
+        var hintKey = mode === 'original' ? 'coHintOriginal' : (mode === 'balanced' ? 'coHintBalanced' : 'coHintStrong');
+        var hintEl = document.getElementById('st-cutout-hint');
+        if (hintEl) hintEl.textContent = t(hintKey);
+      }
+
+      /* v4 Studio-Aware Cutout: 6-point backdrop field + illumination-invariant shadow peeling + contact penumbra + enclosed holes + halo decontamination */
+      function removeBackgroundV4(imgEl, mode) {
+        mode = mode || getCutoutMode();
+        if (mode === 'original') return imgEl.src || null;
         var origW = imgEl.naturalWidth, origH = imgEl.naturalHeight;
         if (!origW || !origH) return null;
         var maxDim = 900;
         var scale = Math.min(1, maxDim / Math.max(origW, origH));
         var w = Math.max(1, Math.round(origW * scale));
         var h = Math.max(1, Math.round(origH * scale));
+        if (w < 24 || h < 24) return null;
+
         var canvas = document.createElement('canvas');
         canvas.width = w; canvas.height = h;
         var ctx = canvas.getContext('2d', { willReadFrequently: true });
         ctx.drawImage(imgEl, 0, 0, w, h);
         var imgData = ctx.getImageData(0, 0, w, h);
         var d = imgData.data;
-
-        var rs = [], gs = [], bs = [];
-        for (var x = 0; x < w; x += 4) {
-          var t1 = (2 * w + x) * 4, t2 = ((h - 3) * w + x) * 4;
-          rs.push(d[t1], d[t2]); gs.push(d[t1 + 1], d[t2 + 1]); bs.push(d[t1 + 2], d[t2 + 2]);
-        }
-        for (var y = 0; y < h; y += 4) {
-          var l1 = (y * w + 2) * 4, l2 = (y * w + (w - 3)) * 4;
-          rs.push(d[l1], d[l2]); gs.push(d[l1 + 1], d[l2 + 1]); bs.push(d[l1 + 2], d[l2 + 2]);
-        }
-        rs.sort(function (a, b) { return a - b; });
-        gs.sort(function (a, b) { return a - b; });
-        bs.sort(function (a, b) { return a - b; });
-        var mid = rs.length >> 1;
-        var bgR = rs[mid], bgG = gs[mid], bgB = bs[mid];
-        var bgLum = (bgR + bgG + bgB) / 3;
-        var bgChroma = Math.max(bgR, bgG, bgB) - Math.min(bgR, bgG, bgB);
-        if (bgLum < 208 || bgChroma > 24) return null; // Not a plain white/neutral studio shot
-
-        function bgDist(r, g, b) {
-          var dr = (r - bgR) * 0.299, dg = (g - bgG) * 0.587, db = (b - bgB) * 0.114;
-          return Math.sqrt(dr * dr + dg * dg + db * db);
-        }
-        function chroma(r, g, b) { return Math.max(r, g, b) - Math.min(r, g, b); }
-
         var total = w * h;
-        var bgMask = new Uint8Array(total);
+
+        function medianOf(arr) {
+          arr.sort(function (a, b) { return a - b; });
+          return arr[arr.length >> 1];
+        }
+
+        var lum = new Float32Array(total);
+        var chroma = new Uint8Array(total);
+        for (var p0 = 0; p0 < total; p0++) {
+          var i0 = p0 * 4;
+          var r0 = d[i0], g0 = d[i0 + 1], b0 = d[i0 + 2];
+          lum[p0] = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
+          var mx = r0 > g0 ? (r0 > b0 ? r0 : b0) : (g0 > b0 ? g0 : b0);
+          var mn = r0 < g0 ? (r0 < b0 ? r0 : b0) : (g0 < b0 ? g0 : b0);
+          chroma[p0] = mx - mn;
+        }
+
+        var grad = new Uint8Array(total);
+        for (var gy = 1; gy < h - 1; gy++) {
+          var rowOff = gy * w;
+          for (var gx = 1; gx < w - 1; gx++) {
+            var gp0 = rowOff + gx;
+            var iL = (gp0 - 1) * 4, iR = (gp0 + 1) * 4, iU = (gp0 - w) * 4, iD = (gp0 + w) * 4;
+            var dx = Math.abs(d[iR] - d[iL]) + Math.abs(d[iR + 1] - d[iL + 1]) + Math.abs(d[iR + 2] - d[iL + 2]);
+            var dy = Math.abs(d[iD] - d[iU]) + Math.abs(d[iD + 1] - d[iU + 1]) + Math.abs(d[iD + 2] - d[iU + 2]);
+            var gval = Math.round((dx > dy ? dx : dy) / 6);
+            grad[gp0] = gval > 255 ? 255 : gval;
+          }
+        }
+
+        function sampleBox(x0, y0, x1, y1) {
+          var rs = [], gs = [], bs = [];
+          for (var sy = y0; sy <= y1; sy += 2) {
+            for (var sx = x0; sx <= x1; sx += 2) {
+              var idx = (sy * w + sx) * 4;
+              rs.push(d[idx]); gs.push(d[idx + 1]); bs.push(d[idx + 2]);
+            }
+          }
+          return [medianOf(rs), medianOf(gs), medianOf(bs)];
+        }
+
+        var m = Math.max(4, Math.min(20, Math.floor(Math.min(w, h) * 0.04)));
+        var midX0 = Math.max(1, (w >> 1) - m);
+        var midX1 = Math.min(w - 2, (w >> 1) + m);
+        var edgePts = [
+          sampleBox(1, 1, m, m),
+          sampleBox(midX0, 1, midX1, m),
+          sampleBox(w - 1 - m, 1, w - 2, m),
+          sampleBox(1, h - 1 - m, m, h - 2),
+          sampleBox(midX0, h - 1 - m, midX1, h - 2),
+          sampleBox(w - 1 - m, h - 1 - m, w - 2, h - 2)
+        ];
+
+        var lightCount = 0;
+        var gRs = [], gGs = [], gBs = [];
+        for (var ci = 0; ci < 6; ci++) {
+          var cc = edgePts[ci];
+          var cMx = Math.max(cc[0], cc[1], cc[2]), cMn = Math.min(cc[0], cc[1], cc[2]);
+          if ((cc[0] + cc[1] + cc[2]) / 3 >= 195 && (cMx - cMn) <= 25) {
+            lightCount++;
+            gRs.push(cc[0]); gGs.push(cc[1]); gBs.push(cc[2]);
+          }
+        }
+        if (lightCount < 4) return null;
+
+        var medR = medianOf(gRs), medG = medianOf(gGs), medB = medianOf(gBs);
+        for (var cj = 0; cj < 6; cj++) {
+          var c2 = edgePts[cj];
+          var cMx2 = Math.max(c2[0], c2[1], c2[2]), cMn2 = Math.min(c2[0], c2[1], c2[2]);
+          var drM = c2[0] - medR, dgM = c2[1] - medG, dbM = c2[2] - medB;
+          var distM = Math.sqrt(0.299 * drM * drM + 0.587 * dgM * dgM + 0.114 * dbM * dbM);
+          if ((c2[0] + c2[1] + c2[2]) / 3 < 195 || (cMx2 - cMn2) > 25 || distM > 36) {
+            edgePts[cj] = [medR, medG, medB];
+          }
+        }
+
+        var bgR = new Float32Array(total);
+        var bgG = new Float32Array(total);
+        var bgB = new Float32Array(total);
+        var bgLum = new Float32Array(total);
+        var distBgSq = new Float32Array(total);
+        var drift = new Uint8Array(total);
+
+        var pTL = edgePts[0], pTM = edgePts[1], pTR = edgePts[2];
+        var pBL = edgePts[3], pBM = edgePts[4], pBR = edgePts[5];
+        var invW = 1 / Math.max(1, w - 1), invH = 1 / Math.max(1, h - 1);
+
+        for (var y = 0; y < h; y++) {
+          var v = y * invH, iv = 1 - v;
+          var row = y * w;
+          for (var x = 0; x < w; x++) {
+            var u = x * invW;
+            var topR, topG, topB, botR, botG, botB;
+            if (u < 0.5) {
+              var t2 = u * 2, it2 = 1 - t2;
+              topR = pTL[0] * it2 + pTM[0] * t2; topG = pTL[1] * it2 + pTM[1] * t2; topB = pTL[2] * it2 + pTM[2] * t2;
+              botR = pBL[0] * it2 + pBM[0] * t2; botG = pBL[1] * it2 + pBM[1] * t2; botB = pBL[2] * it2 + pBM[2] * t2;
+            } else {
+              var t3 = (u - 0.5) * 2, it3 = 1 - t3;
+              topR = pTM[0] * it3 + pTR[0] * t3; topG = pTM[1] * it3 + pTR[1] * t3; topB = pTM[2] * it3 + pTR[2] * t3;
+              botR = pBM[0] * it3 + pBR[0] * t3; botG = pBM[1] * it3 + pBR[1] * t3; botB = pBM[2] * it3 + pBR[2] * t3;
+            }
+            var p = row + x;
+            var br = topR * iv + botR * v, bg = topG * iv + botG * v, bb = topB * iv + botB * v;
+            bgR[p] = br; bgG[p] = bg; bgB[p] = bb;
+            bgLum[p] = 0.299 * br + 0.587 * bg + 0.114 * bb;
+
+            var pi = p * 4;
+            var pr = d[pi], pg = d[pi + 1], pb = d[pi + 2];
+            var dr = pr - br, dg = pg - bg, db = pb - bb;
+            distBgSq[p] = 0.299 * dr * dr + 0.587 * dg * dg + 0.114 * db * db;
+
+            var kr = pr / (br > 1 ? br : 1), kg = pg / (bg > 1 ? bg : 1), kb = pb / (bb > 1 ? bb : 1);
+            var kMx = kr > kg ? (kr > kb ? kr : kb) : (kg > kb ? kg : kb);
+            var kMn = kr < kg ? (kr < kb ? kr : kb) : (kg < kb ? kg : kb);
+            var df = Math.round((kMx - kMn) * 255);
+            drift[p] = df > 255 ? 255 : df;
+          }
+        }
+
         var queue = new Int32Array(total);
-        var head = 0, tail = 0;
+        var depthArr = new Uint8Array(total);
 
-        function seed(sx, sy) {
-          var p = sy * w + sx;
-          if (bgMask[p]) return;
-          var i = p * 4;
-          if (bgDist(d[i], d[i + 1], d[i + 2]) <= 38 && chroma(d[i], d[i + 1], d[i + 2]) <= 22) {
-            bgMask[p] = 1; queue[tail++] = p;
-          }
-        }
-        for (var xx = 0; xx < w; xx++) { seed(xx, 0); seed(xx, h - 1); }
-        for (var yy = 1; yy < h - 1; yy++) { seed(0, yy); seed(w - 1, yy); }
+        function buildMask(baseDist, baseChroma, baseStep, baseGrad, useShadows, strongMode) {
+          var mask = new Uint8Array(total);
+          var head = 0, tail = 0;
+          var baseDistSq = baseDist * baseDist;
+          var coreDistSq = (baseDist * 0.45) * (baseDist * 0.45);
+          var baseStepSq = baseStep * baseStep;
 
-        while (head < tail) {
-          var p = queue[head++];
-          var px = p % w, py = (p - px) / w;
-          var nbs = [
-            px > 0 ? p - 1 : -1,
-            px + 1 < w ? p + 1 : -1,
-            py > 0 ? p - w : -1,
-            py + 1 < h ? p + w : -1
-          ];
-          for (var k = 0; k < 4; k++) {
-            var np = nbs[k];
-            if (np < 0 || bgMask[np]) continue;
-            var ni = np * 4;
-            var r = d[ni], g = d[ni + 1], b = d[ni + 2];
-            var lum = (r + g + b) / 3;
-            if ((bgDist(r, g, b) <= 38 || lum >= 220) && chroma(r, g, b) <= 22) {
-              bgMask[np] = 1; queue[tail++] = np;
+          function trySeed(p) {
+            if (!mask[p] && distBgSq[p] <= baseDistSq && chroma[p] <= baseChroma) {
+              mask[p] = 1; queue[tail++] = p;
             }
           }
-        }
+          for (var xx = 0; xx < w; xx++) { trySeed(xx); trySeed((h - 1) * w + xx); }
+          for (var yy = 1; yy < h - 1; yy++) { trySeed(yy * w); trySeed(yy * w + w - 1); }
 
-        // Contact-shadow growth: neutral light-gray pixels within 12px of the cleared background
-        var gq = new Int32Array(total), gd = new Uint8Array(total), gh = 0, gt = 0;
-        for (var gp = 0; gp < total; gp++) { if (bgMask[gp]) { gq[gt++] = gp; } }
-        while (gh < gt) {
-          var cp = gq[gh++];
-          var cdp = gd[cp];
-          if (cdp >= 12) continue;
-          var cx = cp % w, cy = (cp - cx) / w;
-          var cn = [cx > 0 ? cp - 1 : -1, cx + 1 < w ? cp + 1 : -1, cy > 0 ? cp - w : -1, cy + 1 < h ? cp + w : -1];
-          for (var gk = 0; gk < 4; gk++) {
-            var gn = cn[gk];
-            if (gn < 0 || bgMask[gn]) continue;
-            var gi = gn * 4;
-            var gr = d[gi], gg = d[gi + 1], gb = d[gi + 2];
-            if (chroma(gr, gg, gb) <= 14 && (gr + gg + gb) / 3 >= bgLum - 80) {
-              bgMask[gn] = 1; gd[gn] = cdp + 1; gq[gt++] = gn;
-            }
-          }
-        }
-
-        // 2-px rim mask
-        var rim = new Uint8Array(total);
-        for (var y2 = 0; y2 < h; y2++) {
-          for (var x2 = 0; x2 < w; x2++) {
-            var idx = y2 * w + x2;
-            if (bgMask[idx]) continue;
-            var foundBg = false;
-            for (var ny = Math.max(0, y2 - 2); ny <= Math.min(h - 1, y2 + 2) && !foundBg; ny++) {
-              for (var nx = Math.max(0, x2 - 2); nx <= Math.min(w - 1, x2 + 2); nx++) {
-                if (bgMask[ny * w + nx]) { foundBg = true; break; }
+          while (head < tail) {
+            var p = queue[head++];
+            var px = p % w, py = (p - px) / w;
+            var pi = p * 4;
+            var pr = d[pi], pg = d[pi + 1], pb = d[pi + 2];
+            for (var dir = 0; dir < 4; dir++) {
+              var nx = dir === 0 ? px - 1 : (dir === 1 ? px + 1 : px);
+              var ny = dir === 2 ? py - 1 : (dir === 3 ? py + 1 : py);
+              if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+              var np = ny * w + nx;
+              if (mask[np] || chroma[np] > baseChroma || distBgSq[np] > baseDistSq) continue;
+              if (distBgSq[np] <= coreDistSq) {
+                mask[np] = 1; queue[tail++] = np;
+                continue;
+              }
+              var ni = np * 4;
+              var drs = d[ni] - pr, dgs = d[ni + 1] - pg, dbs = d[ni + 2] - pb;
+              var stepSq = 0.299 * drs * drs + 0.587 * dgs * dgs + 0.114 * dbs * dbs;
+              if (stepSq <= baseStepSq && grad[np] <= baseGrad) {
+                mask[np] = 1; queue[tail++] = np;
               }
             }
-            if (foundBg) rim[idx] = 1;
+          }
+
+          if (!useShadows) return mask;
+
+          var maxDrop = strongMode ? 142 : 85;
+          var sChroma = strongMode ? 18 : 14;
+          var sDrift = strongMode ? 22 : 15;
+          var sStepSq = strongMode ? 169 : 81;
+          var sGrad = strongMode ? 15 : 11;
+
+          head = 0; tail = 0;
+          for (var sp = 0; sp < total; sp++) {
+            if (mask[sp]) queue[tail++] = sp;
+          }
+          while (head < tail) {
+            var p2 = queue[head++];
+            var px2 = p2 % w, py2 = (p2 - px2) / w;
+            var pi2 = p2 * 4;
+            var pr2 = d[pi2], pg2 = d[pi2 + 1], pb2 = d[pi2 + 2];
+            var prevLum = lum[p2], prevDrop = bgLum[p2] - prevLum;
+            for (var dir2 = 0; dir2 < 4; dir2++) {
+              var nx2 = dir2 === 0 ? px2 - 1 : (dir2 === 1 ? px2 + 1 : px2);
+              var ny2 = dir2 === 2 ? py2 - 1 : (dir2 === 3 ? py2 + 1 : py2);
+              if (nx2 < 0 || nx2 >= w || ny2 < 0 || ny2 >= h) continue;
+              var np2 = ny2 * w + nx2;
+              if (mask[np2] || chroma[np2] > sChroma || drift[np2] > sDrift) continue;
+              var nl2 = lum[np2], bgl2 = bgLum[np2];
+              if (nl2 < bgl2 - maxDrop || nl2 > bgl2 + 14) continue;
+              if (prevDrop > 24 && nl2 > prevLum + 6) continue;
+              var ni2 = np2 * 4;
+              var dr2 = d[ni2] - pr2, dg2 = d[ni2 + 1] - pg2, db2 = d[ni2 + 2] - pb2;
+              var stepSq2 = 0.299 * dr2 * dr2 + 0.587 * dg2 * dg2 + 0.114 * db2 * db2;
+              if (stepSq2 <= sStepSq && grad[np2] <= sGrad) {
+                mask[np2] = 1; queue[tail++] = np2;
+              }
+            }
+          }
+
+          if (strongMode) {
+            head = 0; tail = 0;
+            depthArr.fill(0);
+            for (var cp = 0; cp < total; cp++) {
+              if (mask[cp]) queue[tail++] = cp;
+            }
+            while (head < tail) {
+              var p3 = queue[head++];
+              var dep = depthArr[p3];
+              if (dep >= 8) continue;
+              var px3 = p3 % w, py3 = (p3 - px3) / w;
+              var pi3 = p3 * 4;
+              var pr3 = d[pi3], pg3 = d[pi3 + 1], pb3 = d[pi3 + 2];
+              var prevL3 = lum[p3];
+              for (var dir3 = 0; dir3 < 4; dir3++) {
+                var nx3 = dir3 === 0 ? px3 - 1 : (dir3 === 1 ? px3 + 1 : px3);
+                var ny3 = dir3 === 2 ? py3 - 1 : (dir3 === 3 ? py3 + 1 : py3);
+                if (nx3 < 0 || nx3 >= w || ny3 < 0 || ny3 >= h) continue;
+                var np3 = ny3 * w + nx3;
+                if (mask[np3] || chroma[np3] > 12 || drift[np3] > 14) continue;
+                var nl3 = lum[np3], bgl3 = bgLum[np3];
+                if (nl3 < bgl3 - 135 || nl3 > bgl3 - 16) continue;
+                if (nl3 > prevL3 + 4) continue;
+                var ni3 = np3 * 4;
+                var dr3 = d[ni3] - pr3, dg3 = d[ni3 + 1] - pg3, db3 = d[ni3 + 2] - pb3;
+                var stepSq3 = 0.299 * dr3 * dr3 + 0.587 * dg3 * dg3 + 0.114 * db3 * db3;
+                if (stepSq3 <= 324 && grad[np3] <= 22) {
+                  mask[np3] = 1; depthArr[np3] = dep + 1; queue[tail++] = np3;
+                }
+              }
+            }
+          }
+          return mask;
+        }
+
+        var isStrong = (mode === 'strong');
+        var bgMask = buildMask(28, 20, 12, 12, true, isStrong);
+        var fgCount = 0;
+        for (var fc = 0; fc < total; fc++) if (!bgMask[fc]) fgCount++;
+        if (fgCount < total * 0.04) {
+          bgMask = buildMask(16, 13, 8, 8, true, false);
+          fgCount = 0;
+          for (var fc2 = 0; fc2 < total; fc2++) if (!bgMask[fc2]) fgCount++;
+          if (fgCount < total * 0.025) bgMask = buildMask(10, 10, 5, 5, false, false);
+        }
+
+        var visitedHole = new Uint8Array(total);
+        var holeQueue = new Int32Array(total);
+        var holeMaxDrop = isStrong ? 115 : 65;
+        var holeChroma = isStrong ? 15 : 12;
+        var holeDrift = isStrong ? 18 : 13;
+        for (var hy = 2; hy < h - 2; hy++) {
+          for (var hx = 2; hx < w - 2; hx++) {
+            var hp = hy * w + hx;
+            if (bgMask[hp] || visitedHole[hp]) continue;
+            if (chroma[hp] > holeChroma || drift[hp] > holeDrift || grad[hp] > 10 || lum[hp] < bgLum[hp] - holeMaxDrop) {
+              continue;
+            }
+            var hh = 0, ht = 0;
+            visitedHole[hp] = 1; holeQueue[ht++] = hp;
+            var sumGrad = 0, maxHoleLum = 0, borderPixels = 0, darkBorderPixels = 0;
+            while (hh < ht) {
+              var cp2 = holeQueue[hh++];
+              var cpx = cp2 % w, cpy = (cp2 - cpx) / w;
+              sumGrad += grad[cp2];
+              if (lum[cp2] > maxHoleLum) maxHoleLum = lum[cp2];
+              for (var hd = 0; hd < 4; hd++) {
+                var hnx = hd === 0 ? cpx - 1 : (hd === 1 ? cpx + 1 : cpx);
+                var hny = hd === 2 ? cpy - 1 : (hd === 3 ? cpy + 1 : cpy);
+                if (hnx < 0 || hnx >= w || hny < 0 || hny >= h) continue;
+                var hnp = hny * w + hnx;
+                if (bgMask[hnp] || visitedHole[hnp]) continue;
+                if (chroma[hnp] <= holeChroma && drift[hnp] <= holeDrift && grad[hnp] <= 12 && lum[hnp] >= bgLum[hnp] - holeMaxDrop) {
+                  visitedHole[hnp] = 1; holeQueue[ht++] = hnp;
+                } else {
+                  borderPixels++;
+                  if (distBgSq[hnp] >= 484 || grad[hnp] >= 15) darkBorderPixels++;
+                }
+              }
+            }
+            if (ht >= 20 && ht < total * 0.25 &&
+                (sumGrad / ht) <= 4.5 && borderPixels > 0 &&
+                (darkBorderPixels / borderPixels) >= 0.50 &&
+                (maxHoleLum >= bgLum[hp] - 42 || (darkBorderPixels / borderPixels) >= 0.65)) {
+              for (var hk = 0; hk < ht; hk++) bgMask[holeQueue[hk]] = 1;
+            }
+          }
+        }
+
+        var distFromBg = new Uint8Array(total);
+        for (var iB = 0; iB < total; iB++) distFromBg[iB] = bgMask[iB] ? 0 : 4;
+        for (var y1 = 0; y1 < h; y1++) {
+          for (var x1 = 0; x1 < w; x1++) {
+            var p1 = y1 * w + x1;
+            if (bgMask[p1]) continue;
+            var touch0 = false;
+            for (var dy1 = -1; dy1 <= 1 && !touch0; dy1++) {
+              var ny1 = y1 + dy1; if (ny1 < 0 || ny1 >= h) continue;
+              for (var dx1 = -1; dx1 <= 1; dx1++) {
+                var nx1 = x1 + dx1; if (nx1 < 0 || nx1 >= w) continue;
+                if (bgMask[ny1 * w + nx1]) { touch0 = true; break; }
+              }
+            }
+            if (touch0) distFromBg[p1] = 1;
+          }
+        }
+        for (var band = 2; band <= 3; band++) {
+          var prevBand = band - 1;
+          for (var yb = 0; yb < h; yb++) {
+            for (var xb = 0; xb < w; xb++) {
+              var pb2 = yb * w + xb;
+              if (distFromBg[pb2] !== 4) continue;
+              var touchPrev = false;
+              for (var dyb = -1; dyb <= 1 && !touchPrev; dyb++) {
+                var nyb = yb + dyb; if (nyb < 0 || nyb >= h) continue;
+                for (var dxb = -1; dxb <= 1; dxb++) {
+                  var nxb = xb + dxb; if (nxb < 0 || nxb >= w) continue;
+                  if (distFromBg[nyb * w + nxb] === prevBand) { touchPrev = true; break; }
+                }
+              }
+              if (touchPrev) distFromBg[pb2] = band;
+            }
           }
         }
 
@@ -1413,38 +1683,109 @@
         for (var y3 = 0; y3 < h; y3++) {
           for (var x3 = 0; x3 < w; x3++) {
             var p3 = y3 * w + x3;
+            var dfb = distFromBg[p3];
             var o3 = p3 * 4;
-            if (bgMask[p3]) { out[o3 + 3] = 0; continue; }
-            if (rim[p3]) {
-              var touch1 = false;
-              for (var ty = Math.max(0, y3 - 1); ty <= Math.min(h - 1, y3 + 1) && !touch1; ty++) {
-                for (var tx = Math.max(0, x3 - 1); tx <= Math.min(w - 1, x3 + 1); tx++) {
-                  if (bgMask[ty * w + tx]) { touch1 = true; break; }
+            if (dfb === 0) { out[o3 + 3] = 0; continue; }
+            if (dfb === 4) continue;
+
+            var sumR = 0, sumG = 0, sumB = 0, sumW = 0;
+            var minTarget = dfb === 1 ? 3 : 4;
+            var rad = dfb === 1 ? 3 : 2;
+            for (var iy = Math.max(0, y3 - rad); iy <= Math.min(h - 1, y3 + rad); iy++) {
+              for (var ix = Math.max(0, x3 - rad); ix <= Math.min(w - 1, x3 + rad); ix++) {
+                var ip = iy * w + ix;
+                if (distFromBg[ip] >= minTarget) {
+                  var ddx = ix - x3, ddy = iy - y3;
+                  var wt = 1 / (ddx * ddx + ddy * ddy + 0.5);
+                  var ii = ip * 4;
+                  sumR += d[ii] * wt; sumG += d[ii + 1] * wt; sumB += d[ii + 2] * wt;
+                  sumW += wt;
                 }
               }
-              var br = d[o3], bgc = d[o3 + 1], bb = d[o3 + 2];
-              var foundInt = false;
-              for (var rad = 1; rad <= 3 && !foundInt; rad++) {
-                for (var iy = Math.max(0, y3 - rad); iy <= Math.min(h - 1, y3 + rad) && !foundInt; iy++) {
-                  for (var ix = Math.max(0, x3 - rad); ix <= Math.min(w - 1, x3 + rad); ix++) {
-                    var ip = iy * w + ix;
-                    if (!bgMask[ip] && !rim[ip]) {
-                      var ii = ip * 4;
-                      br = d[ii]; bgc = d[ii + 1]; bb = d[ii + 2];
-                      foundInt = true; break;
-                    }
+            }
+            if (sumW === 0) {
+              for (var iy2 = Math.max(0, y3 - 2); iy2 <= Math.min(h - 1, y3 + 2); iy2++) {
+                for (var ix2 = Math.max(0, x3 - 2); ix2 <= Math.min(w - 1, x3 + 2); ix2++) {
+                  var ip2 = iy2 * w + ix2;
+                  if (distFromBg[ip2] >= 2) {
+                    var ii2 = ip2 * 4;
+                    sumR += d[ii2]; sumG += d[ii2 + 1]; sumB += d[ii2 + 2];
+                    sumW += 1;
                   }
                 }
               }
-              if (touch1) {
-                var dv = bgDist(d[o3], d[o3 + 1], d[o3 + 2]);
-                var alpha = Math.max(0, Math.min(1, (dv - 28) / 36));
-                if (alpha < 0.08) { out[o3 + 3] = 0; }
-                else { out[o3] = br; out[o3 + 1] = bgc; out[o3 + 2] = bb; out[o3 + 3] = Math.round(alpha * 255); }
+            }
+
+            var bR = bgR[p3], bG = bgG[p3], bB = bgB[p3];
+            var cR = d[o3], cG = d[o3 + 1], cB = d[o3 + 2];
+
+            if (sumW > 0) {
+              var fR = sumR / sumW, fG = sumG / sumW, fB = sumB / sumW;
+              var vR = fR - bR, vG = fG - bG, vB = fB - bB;
+              var vLenSq = vR * vR + vG * vG + vB * vB;
+              if (dfb === 1) {
+                var alpha;
+                if (vLenSq >= 360) {
+                  var dot = (cR - bR) * vR + (cG - bG) * vG + (cB - bB) * vB;
+                  alpha = Math.pow(Math.max(0, Math.min(1, dot / vLenSq)), 1.2);
+                } else {
+                  alpha = Math.max(0, Math.min(1, (Math.sqrt(distBgSq[p3]) - 10) / 22));
+                }
+                if (isStrong && chroma[p3] <= 14 && drift[p3] <= 16 && lum[p3] < bgLum[p3] - 14 && alpha < 0.50) {
+                  alpha *= 0.40;
+                }
+                if (alpha < 0.08) {
+                  out[o3 + 3] = 0;
+                } else {
+                  var mixF = 1 - alpha * 0.30;
+                  out[o3] = Math.round(cR * (1 - mixF) + fR * mixF);
+                  out[o3 + 1] = Math.round(cG * (1 - mixF) + fG * mixF);
+                  out[o3 + 2] = Math.round(cB * (1 - mixF) + fB * mixF);
+                  out[o3 + 3] = Math.round(alpha * 255);
+                }
+              } else if (dfb === 2) {
+                if (vLenSq >= 360) {
+                  var dot2 = (cR - bR) * vR + (cG - bG) * vG + (cB - bB) * vB;
+                  var alpha2 = Math.max(0, Math.min(1, dot2 / vLenSq));
+                  if (alpha2 < 0.92) {
+                    var debleed = Math.min(0.88, (1 - alpha2) * 1.45);
+                    out[o3] = Math.round(cR * (1 - debleed) + fR * debleed);
+                    out[o3 + 1] = Math.round(cG * (1 - debleed) + fG * debleed);
+                    out[o3 + 2] = Math.round(cB * (1 - debleed) + fB * debleed);
+                    if (alpha2 < 0.65) out[o3 + 3] = Math.round(Math.max(0.25, alpha2 / 0.65) * 255);
+                  }
+                }
               } else {
-                out[o3] = br; out[o3 + 1] = bgc; out[o3 + 2] = bb;
+                if (vLenSq >= 850) {
+                  var dot3 = (cR - bR) * vR + (cG - bG) * vG + (cB - bB) * vB;
+                  var alpha3 = dot3 / vLenSq;
+                  if (alpha3 < 0.88 && alpha3 > 0.1) {
+                    var de3 = Math.min(0.50, (0.88 - alpha3) * 0.95);
+                    out[o3] = Math.round(cR * (1 - de3) + fR * de3);
+                    out[o3 + 1] = Math.round(cG * (1 - de3) + fG * de3);
+                    out[o3 + 2] = Math.round(cB * (1 - de3) + fB * de3);
+                  }
+                }
+              }
+            } else if (dfb === 1) {
+              var a0 = Math.max(0, Math.min(1, (Math.sqrt(distBgSq[p3]) - 12) / 24));
+              out[o3 + 3] = a0 < 0.10 ? 0 : Math.round(a0 * 255);
+            }
+          }
+        }
+
+        for (var ys = 1; ys < h - 1; ys++) {
+          for (var xs = 1; xs < w - 1; xs++) {
+            var ps = ys * w + xs;
+            if (out[ps * 4 + 3] === 0 || distFromBg[ps] >= 3) continue;
+            var solidN = 0;
+            for (var dys = -1; dys <= 1; dys++) {
+              for (var dxs = -1; dxs <= 1; dxs++) {
+                if (dys === 0 && dxs === 0) continue;
+                if (out[((ys + dys) * w + (xs + dxs)) * 4 + 3] > 64) solidN++;
               }
             }
+            if (solidN <= 1) out[ps * 4 + 3] = 0;
           }
         }
 
@@ -1452,23 +1793,26 @@
         ctx.putImageData(imgData, 0, 0);
 
         var minX = w, minY = h, maxX = -1, maxY = -1;
-        for (var cy = 0; cy < h; cy++) {
-          for (var cx = 0; cx < w; cx++) {
-            if (out[(cy * w + cx) * 4 + 3] > 24) {
-              if (cx < minX) minX = cx; if (cy < minY) minY = cy;
-              if (cx > maxX) maxX = cx; if (cy > maxY) maxY = cy;
+        for (var cy2 = 0; cy2 < h; cy2++) {
+          for (var cx2 = 0; cx2 < w; cx2++) {
+            if (out[(cy2 * w + cx2) * 4 + 3] > 20) {
+              if (cx2 < minX) minX = cx2; if (cy2 < minY) minY = cy2;
+              if (cx2 > maxX) maxX = cx2; if (cy2 > maxY) maxY = cy2;
             }
           }
         }
-        if (maxX <= minX || maxY <= minY) return canvas.toDataURL('image/png');
-        var tw = maxX - minX + 1, th = maxY - minY + 1;
+        if (maxX <= minX || maxY <= minY) return null;
+        var pad = 2;
+        var sx0 = Math.max(0, minX - pad), sy0 = Math.max(0, minY - pad);
+        var sx1 = Math.min(w - 1, maxX + pad), sy1 = Math.min(h - 1, maxY + pad);
+        var tw = sx1 - sx0 + 1, th = sy1 - sy0 + 1;
         var outC = document.createElement('canvas');
         outC.width = tw; outC.height = th;
-        outC.getContext('2d').drawImage(canvas, minX, minY, tw, th, 0, 0, tw, th);
+        outC.getContext('2d').drawImage(canvas, sx0, sy0, tw, th, 0, 0, tw, th);
         return outC.toDataURL('image/png');
       }
 
-      var galleries = {}; // "id:seq" -> { ready, urls: [cutout dataUrls], raw }
+      var galleries = {};
 
       function loadOneImage(src, cb) {
         var im = new Image();
@@ -1478,38 +1822,83 @@
         im.src = src;
       }
 
-      /* Loads every image of an item once; keeps only plain studio shots that cut out cleanly
-         (close-up/detail crops without a light background are skipped). */
+      /* Downloads all images of an item concurrently and cuts out sequentially in async slices for smooth UI. */
       function prepareGallery(itemId, seq, count) {
-        var key = itemId + ':' + seq;
+        var mode = getCutoutMode();
+        var key = itemId + ':' + seq + ':' + mode;
         if (galleries[key]) return;
         var g = { ready: false, urls: [], raw: null };
         galleries[key] = g;
-        var i = 0;
-        (function next() {
-          if (i >= count) {
-            g.ready = true;
-            if (currentState) { currentImageKey = ''; renderStageImage(currentState); renderGalleryTab(currentState); }
-            return;
-          }
-          var idx = i++;
-          loadOneImage('http://zaraapp.localhost/product-image?id=' + encodeURIComponent(itemId) + '&idx=' + idx + '&v=' + seq, function (im) {
+
+        var loaded = new Array(count);
+        var loadedCount = 0;
+        var processedIdx = 0;
+        var processingStarted = false;
+
+        function processNext() {
+          if (galleries[key] !== g) return;
+          while (processedIdx < count && loaded[processedIdx] !== undefined) {
+            var im = loaded[processedIdx++];
             if (im) {
               if (!g.raw) g.raw = im.src;
-              var cleaned = null;
-              try { cleaned = removeBackgroundV2(im); } catch (_) {}
-              if (cleaned) g.urls.push(cleaned);
+              if (mode === 'original') {
+                g.urls.push(im.src);
+              } else {
+                var cleaned = null;
+                try { cleaned = removeBackgroundV4(im, mode); } catch (_) {}
+                if (cleaned) g.urls.push(cleaned);
+              }
+              if (currentState && currentState.active_item_id === itemId) {
+                currentImageKey = '';
+                renderStageImage(currentState);
+              }
             }
-            if (g.urls.length === 1 && currentState) { currentImageKey = ''; renderStageImage(currentState); }
-            next();
-          });
-        })();
+            if (processedIdx < count && loaded[processedIdx] !== undefined) {
+              setTimeout(processNext, 0);
+              return;
+            }
+          }
+          if (loadedCount === count && processedIdx >= count) {
+            g.ready = true;
+            if (currentState && currentState.active_item_id === itemId) {
+              currentImageKey = '';
+              renderStageImage(currentState);
+            }
+          }
+        }
+
+        for (var idx = 0; idx < count; idx++) {
+          (function (slotIdx) {
+            loadOneImage('http://zaraapp.localhost/product-image?id=' + encodeURIComponent(itemId) + '&idx=' + slotIdx + '&v=' + seq, function (im) {
+              loaded[slotIdx] = im || null;
+              loadedCount++;
+              if (!processingStarted) {
+                processingStarted = true;
+                setTimeout(processNext, 0);
+              } else if (slotIdx === processedIdx) {
+                setTimeout(processNext, 0);
+              }
+            });
+          })(idx);
+        }
+      }
+
+      function pruneGalleries(state) {
+        var keep = {};
+        (state.watchlist || []).forEach(function (item) {
+          if (item.image_proxy_seq) keep[item.id + ':' + item.image_proxy_seq] = true;
+        });
+        Object.keys(galleries).forEach(function (k) {
+          var parts = k.split(':');
+          var base = parts[0] + ':' + parts[1];
+          if (!keep[base]) delete galleries[k];
+        });
       }
 
       function activeGallery(state) {
         var seq = state.image_proxy_seq || 0;
         if (!state.active_item_id || !seq) return null;
-        return galleries[state.active_item_id + ':' + seq] || null;
+        return galleries[state.active_item_id + ':' + seq + ':' + getCutoutMode()] || null;
       }
 
       function renderStageImage(state) {
@@ -1519,13 +1908,14 @@
         var count = state.image_count || 0;
         var seq = state.image_proxy_seq || 0;
         var itemId = state.active_item_id || '';
+        var mode = getCutoutMode();
 
         if (!itemId || !seq || count === 0) {
           imgEl.hidden = true; placeholder.hidden = false; nav.hidden = true;
           return;
         }
         prepareGallery(itemId, seq, count);
-        var g = galleries[itemId + ':' + seq];
+        var g = galleries[itemId + ':' + seq + ':' + mode];
         var list = g && g.urls.length ? g.urls : (g && g.ready && g.raw ? [g.raw] : []);
         if (!list.length) {
           imgEl.hidden = true; placeholder.hidden = false; nav.hidden = true;
@@ -1534,7 +1924,7 @@
         if (currentGalleryIdx >= list.length) currentGalleryIdx = 0;
         nav.hidden = (list.length <= 1);
         document.getElementById('stage-counter').textContent = (currentGalleryIdx + 1) + ' / ' + list.length;
-        var key = itemId + ':' + seq + ':' + currentGalleryIdx + ':' + list.length;
+        var key = itemId + ':' + seq + ':' + mode + ':' + currentGalleryIdx + ':' + list.length;
         if (key === currentImageKey && !imgEl.hidden) return;
         currentImageKey = key;
         imgEl.src = list[currentGalleryIdx];
@@ -1552,36 +1942,6 @@
         renderStageImage(currentState);
       }
 
-      function renderGalleryTab(state) {
-        var gg = document.getElementById('gallery-grid');
-        gg.innerHTML = '';
-        (state.watchlist || []).forEach(function (item) {
-          var gc = document.createElement('button');
-          gc.type = 'button';
-          gc.className = 'gallery-card';
-          gc.addEventListener('click', function () {
-            currentGalleryIdx = 0; currentImageKey = '';
-            send({ cmd: 'select_product', id: item.id });
-            switchTab('sizes');
-          });
-          var th = document.createElement('div');
-          th.className = 'gallery-thumb';
-          if (item.image_proxy_seq && item.image_count) {
-            prepareGallery(item.id, item.image_proxy_seq, item.image_count);
-            var gl = galleries[item.id + ':' + item.image_proxy_seq];
-            if (gl && gl.urls.length) {
-              var im = document.createElement('img');
-              im.src = gl.urls[0];
-              th.appendChild(im);
-            }
-          }
-          var stg = document.createElement('strong'); stg.textContent = item.name;
-          var sp = document.createElement('span'); sp.textContent = item.brand + ' · ' + (item.price_formatted || '—');
-          gc.appendChild(th); gc.appendChild(stg); gc.appendChild(sp);
-          gg.appendChild(gc);
-        });
-      }
-
       function moveTabIndicator() {
         var activeBtn = document.querySelector('.tab-btn.active');
         var ind = document.getElementById('tab-indicator');
@@ -1591,7 +1951,7 @@
       }
 
       function switchTab(name) {
-        ['sizes', 'gallery', 'prices', 'schedule', 'activity'].forEach(function (k) {
+        ['sizes', 'prices', 'schedule', 'activity'].forEach(function (k) {
           document.getElementById('tab-btn-' + k).classList.toggle('active', k === name);
           var p = document.getElementById('panel-' + k);
           if (k === name) {
@@ -1605,6 +1965,13 @@
         });
         moveTabIndicator();
       }
+
+      var lastStaticLang = '';
+      var lastAppliedTheme = '';
+      var lastWatchlistKey = '';
+      var lastSizesKey = '';
+      var lastPricesKey = '';
+      var lastLogsKey = '';
 
       function applyStaticText() {
         document.documentElement.lang = lang();
@@ -1620,12 +1987,10 @@
         document.getElementById('btn-item-purchased').textContent = t('purchased');
 
         document.getElementById('tab-btn-sizes').textContent = t('tabSizes');
-        document.getElementById('tab-btn-gallery').textContent = t('tabGallery');
         document.getElementById('tab-btn-prices').textContent = t('tabPrices');
         document.getElementById('tab-btn-schedule').textContent = t('tabSchedule');
         document.getElementById('tab-btn-activity').textContent = t('tabActivity');
         document.getElementById('sizes-hint').textContent = t('sizesHint');
-        document.getElementById('gallery-hint').textContent = t('galleryHint');
         document.getElementById('prices-hint').textContent = t('pricesHint');
         document.getElementById('schedule-hint').textContent = t('scheduleHint');
         document.getElementById('btn-check-now').textContent = t('checkNow');
@@ -1669,15 +2034,23 @@
         document.getElementById('st-theme-plum-d').textContent = t('themePlumD');
         document.getElementById('st-theme-obs-t').textContent = t('themeObsT');
         document.getElementById('st-theme-obs-d').textContent = t('themeObsD');
+        document.getElementById('st-sec-cutout').textContent = t('stCutout');
+        document.getElementById('co-btn-orig').textContent = t('coOrig');
+        document.getElementById('co-btn-bal').textContent = t('coBal');
+        document.getElementById('co-btn-strong').textContent = t('coStrong');
+        syncCutoutModeUI();
         document.getElementById('st-sec-remote').textContent = t('stRemote');
         document.getElementById('st-sec-maint').textContent = t('stMaint');
         document.getElementById('tg-sound-t').textContent = t('tgSoundT'); document.getElementById('tg-sound-d').textContent = t('tgSoundD');
         document.getElementById('tg-cont-t').textContent = t('tgContT'); document.getElementById('tg-cont-d').textContent = t('tgContD');
+        document.getElementById('tg-other-t').textContent = t('tgOtherT'); document.getElementById('tg-other-d').textContent = t('tgOtherD');
+        document.getElementById('tg-fs-t').textContent = t('tgFsT'); document.getElementById('tg-fs-d').textContent = t('tgFsD');
         document.getElementById('tg-pd-t').textContent = t('tgPdT'); document.getElementById('tg-pd-d').textContent = t('tgPdD');
         document.getElementById('tg-sleep-t').textContent = t('tgSleepT'); document.getElementById('tg-sleep-d').textContent = t('tgSleepD');
         document.getElementById('tg-ao-t').textContent = t('tgAoT'); document.getElementById('tg-ao-d').textContent = t('tgAoD');
         document.getElementById('tg-ap-t').textContent = t('tgApT'); document.getElementById('tg-ap-d').textContent = t('tgApD');
         document.getElementById('tg-min-t').textContent = t('tgMinT'); document.getElementById('tg-min-d').textContent = t('tgMinD');
+        document.getElementById('tg-upd-t').textContent = t('tgUpdT'); document.getElementById('tg-upd-d').textContent = t('tgUpdD');
         document.getElementById('btn-save-remote').textContent = t('save');
         document.getElementById('btn-test-remote').textContent = t('sendTest');
         document.getElementById('btn-test-target').textContent = t('testTarget');
@@ -1723,54 +2096,67 @@
 
       function renderState(state) {
         currentState = state;
+        pruneGalleries(state);
         if (!obSynced && Array.isArray(state.target_sizes)) {
           obSelectedSizes = state.target_sizes.slice();
           obSynced = true;
         }
-        applyStaticText();
+        var curLang = lang();
+        if (lastStaticLang !== curLang) {
+          lastStaticLang = curLang;
+          applyStaticText();
+        } else if (!(state.onboarding_completed || obDismissed)) {
+          updateObStepUI();
+        }
 
-        // Watchlist
+        // Watchlist (rebuild only when content, selection, or language changes)
         var wl = state.watchlist || [];
-        var wlBox = document.getElementById('watchlist-scroll');
-        wlBox.innerHTML = '';
-        if (wl.length === 0) {
-          var emp = document.createElement('div');
-          emp.className = 'empty-list';
-          emp.textContent = t('emptyWatchlist');
-          wlBox.appendChild(emp);
-        } else {
-          wl.forEach(function (item) {
-            var b = document.createElement('button');
-            b.type = 'button';
-            b.className = 'watch-item' + (item.id === state.active_item_id ? ' active' : '');
-            b.addEventListener('click', function () {
-              currentGalleryIdx = 0;
-              currentImageKey = '';
-              send({ cmd: 'select_product', id: item.id });
+        var wlKey = curLang + '|' + (state.active_item_id || '') + '|' + wl.map(function (it) {
+          return it.id + ':' + it.brand + ':' + it.name + ':' + (it.color_name || '') + ':' + (it.price_formatted || '') + ':' + (it.paused ? 1 : 0) + ':' + (it.purchased ? 1 : 0) + ':' + (it.snoozed_remaining_secs ? 1 : 0);
+        }).join('\n');
+        if (wlKey !== lastWatchlistKey) {
+          lastWatchlistKey = wlKey;
+          var wlBox = document.getElementById('watchlist-scroll');
+          wlBox.innerHTML = '';
+          if (wl.length === 0) {
+            var emp = document.createElement('div');
+            emp.className = 'empty-list';
+            emp.textContent = t('emptyWatchlist');
+            wlBox.appendChild(emp);
+          } else {
+            wl.forEach(function (item) {
+              var b = document.createElement('button');
+              b.type = 'button';
+              b.className = 'watch-item' + (item.id === state.active_item_id ? ' active' : '');
+              b.addEventListener('click', function () {
+                currentGalleryIdx = 0;
+                currentImageKey = '';
+                send({ cmd: 'select_product', id: item.id });
+              });
+              var top = document.createElement('div');
+              top.className = 'watch-item-top';
+              var br = document.createElement('span');
+              br.className = 'watch-brand';
+              br.textContent = item.brand;
+              top.appendChild(br);
+              if (item.purchased || item.paused || item.snoozed_remaining_secs) {
+                var fl = document.createElement('span');
+                fl.className = 'watch-flag';
+                fl.textContent = item.purchased ? t('purchasedTag') : (item.snoozed_remaining_secs ? t('snoozedTag') : t('pausedTag'));
+                top.appendChild(fl);
+              }
+              var nm = document.createElement('div');
+              nm.className = 'watch-name';
+              nm.textContent = item.name;
+              var mt = document.createElement('div');
+              mt.className = 'watch-meta tabular';
+              var c1 = document.createElement('span'); c1.textContent = item.color_name || '—';
+              var c2 = document.createElement('span'); c2.textContent = item.price_formatted || '—';
+              mt.appendChild(c1); mt.appendChild(c2);
+              b.appendChild(top); b.appendChild(nm); b.appendChild(mt);
+              wlBox.appendChild(b);
             });
-            var top = document.createElement('div');
-            top.className = 'watch-item-top';
-            var br = document.createElement('span');
-            br.className = 'watch-brand';
-            br.textContent = item.brand;
-            top.appendChild(br);
-            if (item.purchased || item.paused || item.snoozed_remaining_secs) {
-              var fl = document.createElement('span');
-              fl.className = 'watch-flag';
-              fl.textContent = item.purchased ? t('purchasedTag') : (item.snoozed_remaining_secs ? t('snoozedTag') : t('pausedTag'));
-              top.appendChild(fl);
-            }
-            var nm = document.createElement('div');
-            nm.className = 'watch-name';
-            nm.textContent = item.name;
-            var mt = document.createElement('div');
-            mt.className = 'watch-meta tabular';
-            var c1 = document.createElement('span'); c1.textContent = item.color_name || '—';
-            var c2 = document.createElement('span'); c2.textContent = item.price_formatted || '—';
-            mt.appendChild(c1); mt.appendChild(c2);
-            b.appendChild(top); b.appendChild(nm); b.appendChild(mt);
-            wlBox.appendChild(b);
-          });
+          }
         }
 
         // Active product header
@@ -1784,7 +2170,7 @@
         var hasActive = !!activeObj;
         document.getElementById('btn-item-pause').disabled = !hasActive;
         document.getElementById('btn-item-snooze').disabled = !hasActive;
-        document.getElementById('btn-item-purchased').disabled = !hasActive;
+        document.getElementById('btn-item-purchased').disabled = !hasActive || activeObj.purchased;
         document.getElementById('btn-copy-link').disabled = !hasActive;
         document.getElementById('btn-item-remove').disabled = !hasActive;
         document.getElementById('btn-open-external').disabled = !hasActive;
@@ -1793,39 +2179,48 @@
           document.getElementById('btn-item-snooze').textContent = activeObj.snoozed_remaining_secs
             ? t('cancelSnooze') + ' (' + Math.ceil(activeObj.snoozed_remaining_secs / 60) + 'm)'
             : t('snooze30');
+        } else {
+          document.getElementById('btn-item-pause').textContent = t('pause');
+          document.getElementById('btn-item-snooze').textContent = t('snooze30');
         }
 
         renderStageImage(state);
 
-        // Sizes tab
+        // Sizes tab (rebuild only when sizes, targets, or language changes)
         var targets = (state.target_sizes || []).map(function (x) { return x.toUpperCase(); });
-        var sg = document.getElementById('sizes-grid');
-        sg.innerHTML = '';
-        if (!state.sizes || state.sizes.length === 0) {
-          var es = document.createElement('div');
-          es.className = 'empty-box';
-          es.textContent = hasActive ? t('checkingNow') : t('emptySizes');
-          sg.appendChild(es);
-        } else {
-          state.sizes.forEach(function (sz) {
-            var isT = targets.indexOf(sz.name.trim().toUpperCase()) !== -1;
-            var tile = document.createElement('button');
-            tile.type = 'button';
-            tile.className = 'size-tile' + (isT ? ' target' : '');
-            tile.addEventListener('click', function () { send({ cmd: 'toggle_target_size', size: sz.name }); });
-            var top = document.createElement('div');
-            top.className = 'size-tile-top';
-            var nm = document.createElement('span'); nm.className = 'size-name'; nm.textContent = sz.name;
-            top.appendChild(nm);
-            if (isT) {
-              var badge = document.createElement('span'); badge.className = 'target-pill'; badge.textContent = t('targetBadge');
-              top.appendChild(badge);
-            }
-            var sk = sz.status_key || 'unknown';
-            var st = document.createElement('span'); st.className = 'size-status ' + sk; st.textContent = t('status_' + sk);
-            tile.appendChild(top); tile.appendChild(st);
-            sg.appendChild(tile);
-          });
+        var szKey = curLang + '|' + (state.active_item_id || '') + '|' + (hasActive ? 1 : 0) + '|' + targets.join(',') + '|' + (state.sizes || []).map(function (s) {
+          return s.name + ':' + (s.status_key || 'unknown');
+        }).join('\n');
+        if (szKey !== lastSizesKey) {
+          lastSizesKey = szKey;
+          var sg = document.getElementById('sizes-grid');
+          sg.innerHTML = '';
+          if (!state.sizes || state.sizes.length === 0) {
+            var es = document.createElement('div');
+            es.className = 'empty-box';
+            es.textContent = hasActive ? t('checkingNow') : t('emptySizes');
+            sg.appendChild(es);
+          } else {
+            state.sizes.forEach(function (sz) {
+              var isT = targets.indexOf(sz.name.trim().toUpperCase()) !== -1;
+              var tile = document.createElement('button');
+              tile.type = 'button';
+              tile.className = 'size-tile' + (isT ? ' target' : '');
+              tile.addEventListener('click', function () { send({ cmd: 'toggle_target_size', size: sz.name }); });
+              var top = document.createElement('div');
+              top.className = 'size-tile-top';
+              var nm = document.createElement('span'); nm.className = 'size-name'; nm.textContent = sz.name;
+              top.appendChild(nm);
+              if (isT) {
+                var badge = document.createElement('span'); badge.className = 'target-pill'; badge.textContent = t('targetBadge');
+                top.appendChild(badge);
+              }
+              var sk = sz.status_key || 'unknown';
+              var st = document.createElement('span'); st.className = 'size-status ' + sk; st.textContent = t('status_' + sk);
+              tile.appendChild(top); tile.appendChild(st);
+              sg.appendChild(tile);
+            });
+          }
         }
 
         // Prominent next-check countdown
@@ -1840,25 +2235,29 @@
         }
         document.getElementById('next-check-text').textContent = nextStr;
 
-        renderGalleryTab(state);
-
-        // Price History tab
-        var pl = document.getElementById('prices-list');
-        pl.innerHTML = '';
+        // Price History tab (rebuild only when history, active item, or language changes)
         var hist = (activeObj && activeObj.price_history) ? activeObj.price_history.slice().reverse() : [];
-        if (hist.length === 0) {
-          var np = document.createElement('div'); np.className = 'empty-box'; np.textContent = t('noPrices');
-          pl.appendChild(np);
-        } else {
-          hist.forEach(function (pt) {
-            var row = document.createElement('div');
-            row.className = 'diag-row';
-            var dt = new Date(pt.timestamp_epoch * 1000).toLocaleString(lang() === 'tr' ? 'tr-TR' : 'en-US');
-            var a = document.createElement('span'); a.textContent = dt;
-            var b = document.createElement('span'); b.textContent = pt.formatted;
-            row.appendChild(a); row.appendChild(b);
-            pl.appendChild(row);
-          });
+        var prKey = curLang + '|' + (state.active_item_id || '') + '|' + hist.map(function (pt) {
+          return pt.timestamp_epoch + ':' + pt.formatted;
+        }).join('\n');
+        if (prKey !== lastPricesKey) {
+          lastPricesKey = prKey;
+          var pl = document.getElementById('prices-list');
+          pl.innerHTML = '';
+          if (hist.length === 0) {
+            var np = document.createElement('div'); np.className = 'empty-box'; np.textContent = t('noPrices');
+            pl.appendChild(np);
+          } else {
+            hist.forEach(function (pt) {
+              var row = document.createElement('div');
+              row.className = 'diag-row';
+              var dt = new Date(pt.timestamp_epoch * 1000).toLocaleString(curLang === 'tr' ? 'tr-TR' : 'en-US');
+              var a = document.createElement('span'); a.textContent = dt;
+              var b = document.createElement('span'); b.textContent = pt.formatted;
+              row.appendChild(a); row.appendChild(b);
+              pl.appendChild(row);
+            });
+          }
         }
 
         // Schedule & Diagnostics
@@ -1871,17 +2270,22 @@
         document.getElementById('diag-val-err').textContent = String(state.checks_failed || 0);
         document.getElementById('diag-val-lat').textContent = (typeof state.last_latency_ms === 'number') ? (state.last_latency_ms + ' ms') : '—';
 
-        // Activity
-        var al = document.getElementById('activity-list');
-        al.innerHTML = '';
-        (state.logs || []).forEach(function (entry) {
-          var row = document.createElement('div');
-          row.className = 'activity-row ' + (entry.level || 'info');
-          var tm = document.createElement('span'); tm.className = 'activity-time'; tm.textContent = entry.time;
-          var mg = document.createElement('span'); mg.className = 'activity-msg'; mg.textContent = entry.message;
-          row.appendChild(tm); row.appendChild(mg);
-          al.appendChild(row);
-        });
+        // Activity (rebuild only when logs change)
+        var logList = state.logs || [];
+        var logKey = logList.map(function (e) { return e.time + '|' + (e.level || 'info') + '|' + e.message; }).join('\n');
+        if (logKey !== lastLogsKey) {
+          lastLogsKey = logKey;
+          var al = document.getElementById('activity-list');
+          al.innerHTML = '';
+          logList.forEach(function (entry) {
+            var row = document.createElement('div');
+            row.className = 'activity-row ' + (entry.level || 'info');
+            var tm = document.createElement('span'); tm.className = 'activity-time'; tm.textContent = entry.time;
+            var mg = document.createElement('span'); mg.className = 'activity-msg'; mg.textContent = entry.message;
+            row.appendChild(tm); row.appendChild(mg);
+            al.appendChild(row);
+          });
+        }
 
         // Footer
         document.getElementById('footer-state').textContent = state.status_label || t('waitingMeta');
@@ -1895,23 +2299,29 @@
         }
 
         var activeTheme = (state.theme === 'obsidian') ? 'obsidian' : 'plum';
-        if (activeTheme === 'obsidian') document.documentElement.setAttribute('data-theme', 'obsidian');
-        else document.documentElement.removeAttribute('data-theme');
-        syncBrandLogos(activeTheme);
-        document.querySelectorAll('[data-theme-choice]').forEach(function (el) {
-          el.classList.toggle('selected', el.getAttribute('data-theme-choice') === activeTheme);
-        });
+        if (activeTheme !== lastAppliedTheme) {
+          lastAppliedTheme = activeTheme;
+          if (activeTheme === 'obsidian') document.documentElement.setAttribute('data-theme', 'obsidian');
+          else document.documentElement.removeAttribute('data-theme');
+          syncBrandLogos(activeTheme);
+          document.querySelectorAll('[data-theme-choice]').forEach(function (el) {
+            el.classList.toggle('selected', el.getAttribute('data-theme-choice') === activeTheme);
+          });
+        }
 
         // Toggles
         document.getElementById('sw-sound').classList.toggle('on', !state.sound_muted);
         document.getElementById('ob-sw-sound').classList.toggle('on', !state.sound_muted);
         document.getElementById('sw-continuous').classList.toggle('on', !!state.continuous_alarm);
+        document.getElementById('sw-othersizes').classList.toggle('on', state.notify_other_sizes !== false);
+        document.getElementById('sw-fullscreen').classList.toggle('on', state.fullscreen_red_alert !== false);
         document.getElementById('sw-pricedrop').classList.toggle('on', !!state.notify_price_drop);
         document.getElementById('sw-sleep').classList.toggle('on', !!state.prevent_sleep);
         document.getElementById('sw-autoopen').classList.toggle('on', !!state.auto_open_on_target);
         document.getElementById('sw-autopause').classList.toggle('on', !!state.auto_pause_on_target);
         document.getElementById('ob-sw-ap').classList.toggle('on', !!state.auto_pause_on_target);
         document.getElementById('sw-minimized').classList.toggle('on', !!state.start_minimized);
+        document.getElementById('sw-updates').classList.toggle('on', !!state.check_updates);
         if (state.app_version) document.getElementById('st-version').textContent = 'v' + state.app_version;
 
         var ni = document.getElementById('ntfy-input');
@@ -1990,9 +2400,21 @@
         }
       });
       document.getElementById('btn-copy-link').addEventListener('click', function () {
-        if (currentState && currentState.product_url && navigator.clipboard) {
-          navigator.clipboard.writeText(currentState.product_url).then(function () { showToast(t('copied')); });
+        if (!currentState || !currentState.product_url) return;
+        var urlText = currentState.product_url;
+        function fallbackCopy() {
+          var ta = document.createElement('textarea');
+          ta.value = urlText;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand('copy'); showToast(t('copied')); } catch (_) {}
+          document.body.removeChild(ta);
         }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(urlText).then(function () { showToast(t('copied')); }).catch(fallbackCopy);
+        } else { fallbackCopy(); }
       });
       document.getElementById('btn-open-external').addEventListener('click', function () { send({ cmd: 'open_product' }); });
 
@@ -2009,7 +2431,10 @@
       });
       document.getElementById('btn-help').addEventListener('click', function () {
         obStep = 1; obDismissed = false;
+        document.getElementById('ob-url-error').hidden = true;
+        document.getElementById('ob-ntfy-error').hidden = true;
         obSelectedSizes = (currentState && currentState.target_sizes) ? currentState.target_sizes.slice() : ['M'];
+        updateObStepUI();
         send({ cmd: 'reset_onboarding' });
       });
       document.getElementById('btn-settings').addEventListener('click', function () { document.getElementById('settings-backdrop').hidden = false; });
@@ -2020,6 +2445,19 @@
       document.getElementById('tg-sound').addEventListener('click', function () { send({ cmd: 'toggle_sound' }); });
       document.getElementById('ob-tg-sound').addEventListener('click', function () { send({ cmd: 'toggle_sound' }); });
       document.getElementById('tg-continuous').addEventListener('click', function () { send({ cmd: 'toggle_continuous_alarm' }); });
+      document.getElementById('tg-othersizes').addEventListener('click', function () { send({ cmd: 'toggle_notify_other_sizes' }); });
+      document.getElementById('tg-fullscreen').addEventListener('click', function () { send({ cmd: 'toggle_fullscreen_red_alert' }); });
+      document.querySelectorAll('[data-cutout-mode]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var chosen = btn.getAttribute('data-cutout-mode') || 'strong';
+          try { localStorage.setItem('zara_cutout_mode', chosen); } catch (_) {}
+          syncCutoutModeUI();
+          galleries = {};
+          currentImageKey = '';
+          currentGalleryIdx = 0;
+          if (currentState) renderStageImage(currentState);
+        });
+      });
       document.getElementById('tg-pricedrop').addEventListener('click', function () { send({ cmd: 'toggle_notify_price_drop' }); });
       document.getElementById('tg-sleep').addEventListener('click', function () { send({ cmd: 'toggle_prevent_sleep' }); });
       document.getElementById('tg-autoopen').addEventListener('click', function () { send({ cmd: 'toggle_auto_open_on_target' }); });
@@ -2037,6 +2475,7 @@
       document.querySelectorAll('[data-theme-choice]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var chosen = btn.getAttribute('data-theme-choice') || 'plum';
+          lastAppliedTheme = chosen;
           if (chosen === 'obsidian') document.documentElement.setAttribute('data-theme', 'obsidian');
           else document.documentElement.removeAttribute('data-theme');
           syncBrandLogos(chosen);
@@ -2048,6 +2487,7 @@
       });
 
       document.getElementById('tg-minimized').addEventListener('click', function () { send({ cmd: 'toggle_start_minimized' }); });
+      document.getElementById('tg-updates').addEventListener('click', function () { send({ cmd: 'toggle_check_updates' }); });
 
       // Remote / Maintenance
       document.getElementById('btn-save-remote').addEventListener('click', function () {
@@ -2103,6 +2543,23 @@
           send({ cmd: 'complete_onboarding' });
         }
       });
+
+      document.getElementById('add-url-input').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); document.getElementById('btn-add-confirm').click(); }
+      });
+      document.getElementById('ob-url-input').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); document.getElementById('ob-btn-next').click(); }
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape') return;
+        var sb = document.getElementById('settings-backdrop');
+        if (!sb.hidden) { sb.hidden = true; return; }
+        var ab = document.getElementById('add-box');
+        if (!ab.hidden) { ab.hidden = true; }
+      });
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(moveTabIndicator);
+      }
 
       window.__APP_UPDATE__ = renderState;
       send({ cmd: 'ready' });

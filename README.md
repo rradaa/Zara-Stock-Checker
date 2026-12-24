@@ -2,7 +2,7 @@
   <img src="assets/app-logo.png" width="108" alt="Zara Stock Checker logo" />
 </p>
 
-<h1 align="center">Zara Stock Checker v1.0.0</h1>
+<h1 align="center">Zara Stock Checker v1.0.2</h1>
 
 <p align="center">
   Unofficial desktop stock monitor for <strong>Zara</strong> built with <strong>Rust + WebView2</strong>.<br />
@@ -18,7 +18,7 @@
 ## Features
 
 - **Multi-Product Watchlist:** Track multiple Zara products and colors at once. Requests run sequentially with randomized jitter to avoid rate limits. (Other Inditex brands use a different API and are not supported yet.)
-- **Plain White-Background Cutout Gallery:** Selects only plain studio product shots (`kind: "plain"`), removes the light studio background with a color-bleed defringe algorithm, and lets you browse shots with `‹ / ›` arrows or view the full **Gallery** tab.
+- **Plain White-Background Cutout Stage:** Selects only plain studio product shots (`kind: "plain"`), removes the light studio background with an adaptive studio-surface & alpha-matting cutout algorithm, and lets you browse shots with `‹ / ›` arrows.
 - **Multi-Size Critical Red Alerts:** Click any size to toggle it as a full-screen crimson alert target. Other sizes trigger a quiet toast notification.
 - **Price History & Drop Alerts:** Tracks price changes per watched item (last 30 points) and notifies when a product gets cheaper.
 - **Smart Item Actions:** Per-item **Pause / Resume**, **Snooze 30m**, **Mark Purchased**, **Copy Link**, and **Remove**.

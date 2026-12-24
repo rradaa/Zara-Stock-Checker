@@ -23,6 +23,7 @@ pub struct StockDiff {
 pub struct StockTracker {
     has_initialized: bool,
     prev_available: HashMap<String, bool>,
+    prev_targets: HashSet<String>,
 }
 
 impl StockTracker {
@@ -34,6 +35,7 @@ impl StockTracker {
     pub fn reset(&mut self) {
         self.has_initialized = false;
         self.prev_available.clear();
+        self.prev_targets.clear();
     }
 
     pub fn evaluate(&mut self, sizes: &[SizeInfo], target_sizes: &[String]) -> StockDiff {
@@ -63,6 +65,7 @@ impl StockTracker {
         for size in sizes {
             let key = size.name.trim().to_ascii_uppercase();
             let is_target = target_set.contains(&key);
+            let was_in_targets = self.prev_targets.contains(&key);
             let already_marked_available = next_available.get(&key).copied().unwrap_or(false);
             let was_available = self.prev_available.get(&key).copied().unwrap_or(false);
             let now_available = size.is_available;
@@ -71,7 +74,7 @@ impl StockTracker {
                 target_currently_available |= now_available;
                 if now_available
                     && !already_marked_available
-                    && (!self.has_initialized || !was_available)
+                    && (!self.has_initialized || !was_available || !was_in_targets)
                 {
                     trigger_target_red_alert = true;
                     newly_available_target_sizes.push(size.name.clone());
@@ -95,6 +98,7 @@ impl StockTracker {
         // Replace previous map wholesale so sizes temporarily omitted by Zara when sold out
         // are treated as unavailable and will properly re-alert when they reappear in stock.
         self.prev_available = next_available;
+        self.prev_targets = target_set;
         self.has_initialized = true;
 
         StockDiff {
@@ -293,5 +297,28 @@ mod tests {
             let err_high = compute_next_delay_secs(45, 10);
             assert!(err_high <= MAX_BACKOFF_SECS);
         }
+    }
+
+    #[test]
+    fn alerts_when_already_available_size_is_newly_added_to_targets() {
+        let mut tracker = StockTracker::new();
+        let sizes = [
+            mk_size("M", SizeAvailability::OutOfStock),
+            mk_size("L", SizeAvailability::InStock),
+        ];
+
+        // Initially only M is targeted; L is reported as an "other" size
+        let d1 = tracker.evaluate(&sizes, &["M".to_string()]);
+        assert!(!d1.trigger_target_red_alert);
+        assert_eq!(d1.newly_available_other_sizes, vec!["L".to_string()]);
+
+        // User adds L to target sizes while L is still in stock -> must alert once
+        let d2 = tracker.evaluate(&sizes, &["M".to_string(), "L".to_string()]);
+        assert!(d2.trigger_target_red_alert);
+        assert_eq!(d2.newly_available_target_sizes, vec!["L".to_string()]);
+
+        // Subsequent poll with unchanged target sizes must not spam
+        let d3 = tracker.evaluate(&sizes, &["M".to_string(), "L".to_string()]);
+        assert!(!d3.trigger_target_red_alert);
     }
 }

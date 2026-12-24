@@ -116,6 +116,8 @@ pub struct AppConfig {
     pub start_minimized: bool,
     pub check_updates: bool,
     pub continuous_alarm: bool,
+    pub notify_other_sizes: bool,
+    pub fullscreen_red_alert: bool,
     pub ntfy_topic: String,
     pub webhook_url: String,
     pub github_repo: String,
@@ -143,6 +145,8 @@ impl Default for AppConfig {
             start_minimized: false,
             check_updates: true,
             continuous_alarm: true,
+            notify_other_sizes: true,
+            fullscreen_red_alert: true,
             ntfy_topic: String::new(),
             webhook_url: String::new(),
             github_repo: String::new(),
@@ -242,7 +246,15 @@ impl AppConfig {
                 return false;
             }
             if item.id.trim().is_empty() || seen_ids.contains(&item.id) {
-                item.id = format!("item-{}", seen_ids.len() + 1);
+                let mut n = 1usize;
+                loop {
+                    let candidate = format!("item-{n}");
+                    if !seen_ids.contains(&candidate) {
+                        item.id = candidate;
+                        break;
+                    }
+                    n += 1;
+                }
             }
             seen_ids.push(item.id.clone());
             item.brand = detect_inditex_brand(&item.url)
@@ -279,6 +291,17 @@ impl AppConfig {
         self.ntfy_topic = self.ntfy_topic.trim().to_string();
         self.webhook_url = self.webhook_url.trim().to_string();
         self.github_repo = self.github_repo.trim().to_string();
+    }
+
+    pub fn next_unique_item_id(&self) -> String {
+        let mut n = self.watchlist.len() + 1;
+        loop {
+            let candidate = format!("item-{n}");
+            if !self.watchlist.iter().any(|w| w.id == candidate) {
+                return candidate;
+            }
+            n += 1;
+        }
     }
 
     pub fn active_item(&self) -> Option<&WatchedItem> {
@@ -448,5 +471,46 @@ mod tests {
         if let Some(dir) = path.parent() {
             let _ = fs::remove_dir_all(dir);
         }
+    }
+
+    #[test]
+    fn cleared_watchlist_with_empty_legacy_url_stays_empty_after_reload() {
+        let path = unique_temp_path("empty-reload");
+        let cfg = AppConfig {
+            product_url: String::new(),
+            watchlist: Vec::new(),
+            onboarding_completed: true,
+            ..AppConfig::default()
+        };
+        cfg.save_to(&path).expect("save should succeed");
+        let loaded = AppConfig::load_from(&path);
+        assert!(loaded.watchlist.is_empty());
+        assert!(loaded.product_url.is_empty());
+        if let Some(dir) = path.parent() {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn normalize_resolves_duplicate_ids_without_collision() {
+        let mut item1 = WatchedItem::new(
+            "item-2".to_string(),
+            "https://www.zara.com/tr/tr/a-p1.html".to_string(),
+            vec!["M".to_string()],
+        );
+        let item2 = WatchedItem::new(
+            "item-2".to_string(),
+            "https://www.zara.com/tr/tr/b-p2.html".to_string(),
+            vec!["M".to_string()],
+        );
+        item1.id = "item-2".to_string();
+        let mut cfg = AppConfig {
+            watchlist: vec![item1, item2],
+            ..AppConfig::default()
+        };
+        cfg.normalize();
+        assert_eq!(cfg.watchlist.len(), 2);
+        assert_ne!(cfg.watchlist[0].id, cfg.watchlist[1].id);
+        assert_eq!(cfg.next_unique_item_id(), "item-3");
     }
 }

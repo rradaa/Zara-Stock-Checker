@@ -1,9 +1,24 @@
 use reqwest::Client;
 use serde_json::{json, Value};
+use std::sync::OnceLock;
 use std::time::Duration;
 use url::Url;
 
 const NTFY_ENDPOINT: &str = "https://ntfy.sh";
+
+fn shared_remote_client() -> Result<&'static Client, String> {
+    static CLIENT: OnceLock<Result<Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            Client::builder()
+                .timeout(Duration::from_secs(10))
+                .connect_timeout(Duration::from_secs(6))
+                .build()
+                .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct RemoteNotifyReport {
@@ -134,6 +149,28 @@ pub async fn send_remote_notification(
     urgent: bool,
     product_url: &str,
 ) -> RemoteNotifyReport {
+    send_remote_notification_localized(
+        ntfy_topic,
+        webhook_url,
+        title,
+        message,
+        urgent,
+        product_url,
+        "tr",
+    )
+    .await
+}
+
+pub async fn send_remote_notification_localized(
+    ntfy_topic: &str,
+    webhook_url: &str,
+    title: &str,
+    message: &str,
+    urgent: bool,
+    product_url: &str,
+    lang: &str,
+) -> RemoteNotifyReport {
+    let is_tr = lang == "tr";
     let mut report = RemoteNotifyReport::default();
 
     let topic = normalize_ntfy_topic(ntfy_topic);
@@ -144,14 +181,14 @@ pub async fn send_remote_notification(
         return report;
     }
 
-    let client = match Client::builder()
-        .timeout(Duration::from_secs(10))
-        .connect_timeout(Duration::from_secs(6))
-        .build()
-    {
+    let client = match shared_remote_client() {
         Ok(c) => c,
         Err(e) => {
-            report.errors.push(format!("İstemci oluşturulamadı: {e}"));
+            report.errors.push(if is_tr {
+                format!("İstemci oluşturulamadı: {e}")
+            } else {
+                format!("Failed to create HTTP client: {e}")
+            });
             return report;
         }
     };
@@ -164,12 +201,19 @@ pub async fn send_remote_notification(
                 report.succeeded += 1;
             }
             Ok(resp) => {
-                report
-                    .errors
-                    .push(format!("ntfy.sh HTTP {} döndürdü", resp.status().as_u16()));
+                let code = resp.status().as_u16();
+                report.errors.push(if is_tr {
+                    format!("ntfy.sh HTTP {code} döndürdü")
+                } else {
+                    format!("ntfy.sh returned HTTP {code}")
+                });
             }
             Err(e) => {
-                report.errors.push(format!("ntfy.sh hatası: {e}"));
+                report.errors.push(if is_tr {
+                    format!("ntfy.sh hatası: {e}")
+                } else {
+                    format!("ntfy.sh error: {e}")
+                });
             }
         }
     }
@@ -177,9 +221,14 @@ pub async fn send_remote_notification(
     if has_webhook {
         report.attempted += 1;
         if !is_valid_webhook_url(webhook) {
-            report
-                .errors
-                .push("Webhook adresi https:// ile başlamalı".to_string());
+            report.errors.push(
+                if is_tr {
+                    "Webhook adresi https:// ile başlamalı"
+                } else {
+                    "Webhook URL must start with https://"
+                }
+                .to_string(),
+            );
         } else {
             let payload = build_webhook_payload(webhook, title, message, urgent, product_url);
             match client.post(webhook).json(&payload).send().await {
@@ -187,12 +236,19 @@ pub async fn send_remote_notification(
                     report.succeeded += 1;
                 }
                 Ok(resp) => {
-                    report
-                        .errors
-                        .push(format!("Webhook HTTP {} döndürdü", resp.status().as_u16()));
+                    let code = resp.status().as_u16();
+                    report.errors.push(if is_tr {
+                        format!("Webhook HTTP {code} döndürdü")
+                    } else {
+                        format!("Webhook returned HTTP {code}")
+                    });
                 }
                 Err(e) => {
-                    report.errors.push(format!("Webhook hatası: {e}"));
+                    report.errors.push(if is_tr {
+                        format!("Webhook hatası: {e}")
+                    } else {
+                        format!("Webhook error: {e}")
+                    });
                 }
             }
         }

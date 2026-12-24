@@ -1,6 +1,6 @@
 [package]
 name = "zara-stock-checker"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
 description = "Unofficial desktop stock checker for Zara with plain product galleries, multi-size critical alerts, price history, and system tray"
 license = "MIT"

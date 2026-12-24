@@ -36,6 +36,21 @@ fn formats_prices_for_multiple_zara_regions() {
         format_price_for_url(Some(8995), "https://www.zara.com/es/en/item.html"),
         "89,95 €"
     );
+    assert_eq!(
+        format_price_for_url(Some(129995), "https://www.zara.com/es/en/item.html"),
+        "1.299,95 €"
+    );
+}
+
+#[test]
+fn fetch_error_localized_messages_switch_between_tr_and_en() {
+    let err = FetchError::RateLimitedOrBlocked {
+        status: 429,
+        detail: "limit".to_string(),
+    };
+    assert!(err.display_localized("tr").contains("429"));
+    assert!(err.display_localized("en").contains("HTTP 429"));
+    assert!(err.display_localized("en").contains("backoff"));
 }
 
 #[test]
@@ -132,6 +147,11 @@ fn fetch_error_session_reset_policy_matches_block_and_challenge_errors() {
     assert!(FetchError::ChallengeFailed("pow failed".to_string()).should_reset_session());
     assert!(!FetchError::Network("timeout".to_string()).should_reset_session());
     assert!(!FetchError::ParseError("bad json".to_string()).should_reset_session());
+    assert!(!FetchError::ProductNotFound(404).should_backoff());
+    assert!(!FetchError::ProductNotFound(404).should_reset_session());
+    assert!(FetchError::ProductNotFound(404)
+        .display_localized("en")
+        .contains("404"));
 }
 
 #[test]
