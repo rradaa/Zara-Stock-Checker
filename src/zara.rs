@@ -71,6 +71,15 @@ pub struct SizeInfo {
     pub is_target_m: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColorVariant {
+    pub product_id: Option<u64>,
+    pub name: String,
+    pub hex_code: Option<String>,
+    pub url: String,
+    pub is_current: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProductSnapshot {
     pub product_url: String,
@@ -78,6 +87,7 @@ pub struct ProductSnapshot {
     pub name: String,
     pub display_reference: String,
     pub color_name: String,
+    pub color_variants: Vec<ColorVariant>,
     pub price_minor: Option<u64>,
     pub price_formatted: String,
     pub image_url: Option<String>,
@@ -276,6 +286,76 @@ pub fn extract_v1_param(product_url: &str) -> Option<u64> {
     url.query_pairs()
         .find(|(k, _)| k == "v1")
         .and_then(|(_, v)| v.parse::<u64>().ok())
+}
+
+pub fn build_color_variant_url(product_url: &str, color_product_id: u64) -> String {
+    let Ok(mut url) = Url::parse(product_url) else {
+        return product_url.to_string();
+    };
+    let existing_pairs: Vec<(String, String)> = url
+        .query_pairs()
+        .filter(|(k, _)| k != "v1" && k != "ajax" && k != "_")
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    {
+        let mut qp = url.query_pairs_mut();
+        qp.clear();
+        qp.append_pair("v1", &color_product_id.to_string());
+        for (k, v) in existing_pairs {
+            qp.append_pair(&k, &v);
+        }
+    }
+    url.to_string()
+}
+
+fn normalize_color_hex(raw: Option<&str>, color_name: &str) -> Option<String> {
+    if let Some(code) = raw {
+        let trimmed = code.trim().trim_start_matches('#');
+        if (trimmed.len() == 3 || trimmed.len() == 6)
+            && trimmed.chars().all(|c| c.is_ascii_hexdigit())
+        {
+            return Some(format!("#{trimmed}"));
+        }
+    }
+    let lower = color_name.to_lowercase();
+    let guessed = if lower.contains("siyah") || lower.contains("black") || lower.contains("negro") || lower.contains("noir") {
+        "#1C1C1E"
+    } else if lower.contains("beyaz") || lower.contains("white") || lower.contains("blanco") || lower.contains("blanc") {
+        "#F2F2F0"
+    } else if lower.contains("ekru") || lower.contains("ecru") || lower.contains("krem") || lower.contains("cream") || lower.contains("ivory") {
+        "#EAE3D2"
+    } else if lower.contains("bej") || lower.contains("beige") || lower.contains("taş") || lower.contains("stone") || lower.contains("kum") || lower.contains("sand") || lower.contains("camel") {
+        "#CBB89D"
+    } else if lower.contains("kahve") || lower.contains("brown") || lower.contains("çikolata") || lower.contains("chocolate") || lower.contains("vizon") || lower.contains("mink") || lower.contains("tütün") {
+        "#6B4E3D"
+    } else if lower.contains("antrasit") || lower.contains("anthracite") || lower.contains("kömür") || lower.contains("charcoal") {
+        "#3A3B3E"
+    } else if lower.contains("gri") || lower.contains("grey") || lower.contains("gray") || lower.contains("gümüş") || lower.contains("silver") {
+        "#9A9CA0"
+    } else if lower.contains("lacivert") || lower.contains("navy") || lower.contains("marine") {
+        "#24344D"
+    } else if lower.contains("mavi") || lower.contains("blue") || lower.contains("azul") || lower.contains("denim") {
+        "#5B7FA6"
+    } else if lower.contains("haki") || lower.contains("khaki") || lower.contains("zeytin") || lower.contains("olive") {
+        "#666B4F"
+    } else if lower.contains("yeşil") || lower.contains("green") || lower.contains("verde") {
+        "#3D6B52"
+    } else if lower.contains("bordo") || lower.contains("burgundy") || lower.contains("mürdüm") || lower.contains("plum") || lower.contains("wine") {
+        "#6E2B3A"
+    } else if lower.contains("kırmızı") || lower.contains("red") || lower.contains("rojo") {
+        "#A62C34"
+    } else if lower.contains("pembe") || lower.contains("pink") || lower.contains("pudra") || lower.contains("rose") || lower.contains("blush") {
+        "#D99AAA"
+    } else if lower.contains("mor") || lower.contains("purple") || lower.contains("lila") || lower.contains("lilac") {
+        "#7E6494"
+    } else if lower.contains("sarı") || lower.contains("yellow") || lower.contains("hardal") || lower.contains("mustard") || lower.contains("altın") || lower.contains("gold") {
+        "#C9A44B"
+    } else if lower.contains("turuncu") || lower.contains("orange") || lower.contains("tarçın") || lower.contains("kiremit") || lower.contains("rust") {
+        "#B85D3B"
+    } else {
+        return None;
+    };
+    Some(guessed.to_string())
 }
 
 pub fn format_price_for_url(raw_price: Option<u64>, product_url: &str) -> String {
@@ -627,6 +707,38 @@ pub fn parse_product_json(
         .and_then(|v1| detail.colors.iter().find(|c| c.product_id == Some(v1)))
         .unwrap_or(&detail.colors[0]);
 
+    let mut color_variants = Vec::with_capacity(detail.colors.len());
+    let mut seen_pids = Vec::new();
+    for (idx, c) in detail.colors.iter().enumerate() {
+        let is_current = std::ptr::eq(c, selected_color);
+        if let Some(pid) = c.product_id {
+            if seen_pids.contains(&pid) {
+                continue;
+            }
+            seen_pids.push(pid);
+        } else if !is_current {
+            continue;
+        }
+        let variant_url = if is_current {
+            product_url.to_string()
+        } else {
+            build_color_variant_url(product_url, c.product_id.unwrap_or_default())
+        };
+        let cname = c
+            .name
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| format!("#{}", idx + 1));
+        let hex_code = normalize_color_hex(c.hex_code.as_deref(), &cname);
+        color_variants.push(ColorVariant {
+            product_id: c.product_id,
+            name: cname,
+            hex_code,
+            url: variant_url,
+            is_current,
+        });
+    }
+
     let image_urls = selected_color
         .xmedia
         .as_deref()
@@ -679,6 +791,7 @@ pub fn parse_product_json(
             .name
             .clone()
             .unwrap_or_else(|| "Standart".to_string()),
+        color_variants,
         price_minor: color_price,
         price_formatted: format_price_for_url(color_price, product_url),
         image_url,
@@ -905,6 +1018,7 @@ struct ZaraProductDetail {
 struct ZaraColor {
     product_id: Option<u64>,
     name: Option<String>,
+    hex_code: Option<String>,
     price: Option<u64>,
     xmedia: Option<Vec<ZaraMedia>>,
     #[serde(default)]
@@ -1085,6 +1199,11 @@ mod tests {
 
         let snap = parse_product_json(sample, TEST_PRODUCT_URL).expect("valid snapshot");
         assert_eq!(snap.color_name, "Siyah");
+        assert_eq!(snap.color_variants.len(), 2);
+        assert_eq!(snap.color_variants[0].name, "Ekru");
+        assert!(!snap.color_variants[0].is_current);
+        assert!(snap.color_variants[0].url.contains("v1=111111"));
+        assert!(snap.color_variants[1].is_current);
         assert_eq!(snap.price_formatted, "4.290,00 TL");
         assert_eq!(snap.display_reference, "4341/741");
         assert_eq!(

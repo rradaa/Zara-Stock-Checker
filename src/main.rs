@@ -30,7 +30,8 @@ use zara_stock_checker::notify_remote::{
 };
 use zara_stock_checker::power;
 use zara_stock_checker::zara::{
-    build_ajax_url, detect_inditex_brand, parse_product_json, ProductSnapshot, SizeInfo, ZaraClient,
+    build_ajax_url, detect_inditex_brand, extract_v1_param, parse_product_json, ColorVariant,
+    ProductSnapshot, SizeInfo, ZaraClient,
 };
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -208,35 +209,142 @@ fn deactivate_red_screen(window: &Window) {
     window.request_user_attention(None);
 }
 
-fn persist_config_snapshot(state: &SharedAppState) {
-    static SLOT: OnceLock<Arc<(Mutex<Option<AppConfig>>, Condvar)>> = OnceLock::new();
-    let slot = SLOT.get_or_init(|| {
-        let shared = Arc::new((Mutex::new(None::<AppConfig>), Condvar::new()));
-        let worker_slot = Arc::clone(&shared);
+#[cfg(windows)]
+struct SingleInstanceGuard {
+    handle: windows_sys::Win32::Foundation::HANDLE,
+}
+
+#[cfg(windows)]
+impl SingleInstanceGuard {
+    fn acquire(lang: &str) -> Option<Self> {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Foundation::{
+            CloseHandle, GetLastError, SetLastError, ERROR_ALREADY_EXISTS,
+        };
+        use windows_sys::Win32::System::Threading::CreateMutexW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            MessageBoxW, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND,
+        };
+
+        let name: Vec<u16> = OsStr::new("Local\\ZaraStockChecker_SingleInstance_v1")
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let handle = unsafe {
+            SetLastError(0);
+            CreateMutexW(std::ptr::null(), 0, name.as_ptr())
+        };
+        if handle.is_null() {
+            return Some(Self { handle });
+        }
+        let err = unsafe { GetLastError() };
+        if err == ERROR_ALREADY_EXISTS {
+            unsafe {
+                CloseHandle(handle);
+            }
+            let title: Vec<u16> = OsStr::new("Zara Stock Checker")
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+            let body = if lang == "tr" {
+                "Zara Stock Checker zaten arka planda çalışıyor.\n\nSağ alttaki sistem tepsisi simgesine tıklayarak uygulamayı açabilirsiniz."
+            } else {
+                "Zara Stock Checker is already running in the background.\n\nClick the system tray icon to open it."
+            };
+            let msg: Vec<u16> = OsStr::new(body)
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+            unsafe {
+                MessageBoxW(
+                    std::ptr::null_mut(),
+                    msg.as_ptr(),
+                    title.as_ptr(),
+                    MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND,
+                );
+            }
+            return None;
+        }
+        Some(Self { handle })
+    }
+}
+
+#[cfg(windows)]
+impl Drop for SingleInstanceGuard {
+    fn drop(&mut self) {
+        if !self.handle.is_null() {
+            unsafe {
+                windows_sys::Win32::Foundation::CloseHandle(self.handle);
+            }
+        }
+    }
+}
+
+struct ConfigWriterSlot {
+    pending: Mutex<Option<AppConfig>>,
+    cv: Condvar,
+    io_lock: Mutex<()>,
+}
+
+fn config_writer_slot() -> &'static Arc<ConfigWriterSlot> {
+    static SLOT: OnceLock<Arc<ConfigWriterSlot>> = OnceLock::new();
+    SLOT.get_or_init(|| {
+        let shared = Arc::new(ConfigWriterSlot {
+            pending: Mutex::new(None),
+            cv: Condvar::new(),
+            io_lock: Mutex::new(()),
+        });
+        let worker = Arc::clone(&shared);
         let _ = std::thread::Builder::new()
             .name("config-writer".to_string())
             .spawn(move || {
-                let (lock, cv) = &*worker_slot;
-                let mut guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+                let mut guard = worker.pending.lock().unwrap_or_else(|p| p.into_inner());
                 loop {
                     while guard.is_none() {
-                        guard = cv.wait(guard).unwrap_or_else(|p| p.into_inner());
+                        guard = worker.cv.wait(guard).unwrap_or_else(|p| p.into_inner());
                     }
                     let cfg = guard.take();
                     drop(guard);
                     if let Some(c) = cfg {
+                        let _io = worker.io_lock.lock().unwrap_or_else(|p| p.into_inner());
                         let _ = c.save();
                     }
-                    guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+                    guard = worker.pending.lock().unwrap_or_else(|p| p.into_inner());
                 }
             });
         shared
-    });
+    })
+}
 
-    let (lock, cv) = &**slot;
-    let mut guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+fn persist_config_snapshot(state: &SharedAppState) {
+    let slot = config_writer_slot();
+    let mut guard = slot.pending.lock().unwrap_or_else(|p| p.into_inner());
     *guard = Some(state.config.clone());
-    cv.notify_one();
+    slot.cv.notify_one();
+}
+
+fn flush_config_now(cfg: &AppConfig) {
+    let slot = config_writer_slot();
+    {
+        let mut guard = slot.pending.lock().unwrap_or_else(|p| p.into_inner());
+        *guard = None;
+    }
+    let _io = slot.io_lock.lock().unwrap_or_else(|p| p.into_inner());
+    let _ = cfg.save();
+}
+
+fn is_same_product_variant(a: &str, b: &str) -> bool {
+    if a.trim() == b.trim() {
+        return true;
+    }
+    let (Ok(ua), Ok(ub)) = (url::Url::parse(a.trim()), url::Url::parse(b.trim())) else {
+        return false;
+    };
+    ua.host_str().map(|h| h.to_ascii_lowercase())
+        == ub.host_str().map(|h| h.to_ascii_lowercase())
+        && ua.path() == ub.path()
+        && extract_v1_param(a) == extract_v1_param(b)
 }
 
 fn is_newer_version(latest_tag: &str, current: &str) -> bool {
@@ -297,7 +405,29 @@ async fn check_github_update(repo: &str) -> Option<(String, String, Option<Strin
     }
 }
 
-async fn download_and_install_update(asset_url: String) -> Result<(), String> {
+async fn download_and_install_update(
+    asset_url: String,
+    state: Arc<Mutex<SharedAppState>>,
+) -> Result<(), String> {
+    let allowed_host = url::Url::parse(&asset_url)
+        .ok()
+        .map(|u| {
+            u.scheme() == "https"
+                && u.host_str()
+                    .map(|h| {
+                        let h = h.to_ascii_lowercase();
+                        h == "github.com"
+                            || h.ends_with(".github.com")
+                            || h == "githubusercontent.com"
+                            || h.ends_with(".githubusercontent.com")
+                    })
+                    .unwrap_or(false)
+        })
+        .unwrap_or(false);
+    if !allowed_host {
+        return Err("Invalid update download host".to_string());
+    }
+
     let client = shared_image_client().ok_or_else(|| "HTTP client unavailable".to_string())?;
     let resp = client
         .get(&asset_url)
@@ -321,26 +451,38 @@ async fn download_and_install_update(asset_url: String) -> Result<(), String> {
     let temp_exe = temp_dir.join("zara-stock-checker-update.exe");
     std::fs::write(&temp_exe, &bytes).map_err(|e| format!("Write failed: {e}"))?;
 
+    // Guarantee all user links, price history, and settings are saved before replacing executable.
+    let cfg_snap = lock_state(&state).config.clone();
+    flush_config_now(&cfg_snap);
+
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
         let bat_path = temp_dir.join("zara-stock-checker-apply-update.bat");
         let cur_str = current_exe.to_string_lossy().replace('"', "");
+        let cur_dir = current_exe
+            .parent()
+            .map(|p| p.to_string_lossy().replace('"', ""))
+            .unwrap_or_default();
         let tmp_str = temp_exe.to_string_lossy().replace('"', "");
         let bat_content = format!(
             "@echo off\r\n\
             setlocal\r\n\
             timeout /t 2 /nobreak > nul\r\n\
-            for /l %%i in (1,1,15) do (\r\n\
+            for /l %%i in (1,1,20) do (\r\n\
                 move /y \"{tmp_str}\" \"{cur_str}\" > nul 2>&1 && goto :done\r\n\
                 timeout /t 1 /nobreak > nul\r\n\
             )\r\n\
             :done\r\n\
-            start \"\" \"{cur_str}\"\r\n\
+            start \"\" /D \"{cur_dir}\" \"{cur_str}\"\r\n\
             del \"%~f0\" > nul 2>&1\r\n"
         );
         std::fs::write(&bat_path, bat_content).map_err(|e| format!("Script write failed: {e}"))?;
         std::process::Command::new("cmd")
             .args(["/C", &bat_path.to_string_lossy()])
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("Updater launch failed: {e}"))?;
         std::process::exit(0);
@@ -367,6 +509,7 @@ struct FallbackPending {
 #[derive(Debug)]
 enum UserEvent {
     SyncUi,
+    RevealInitialWindow,
     ShowMainWindow,
     ActivateRedScreen,
     DeactivateRedScreen,
@@ -403,6 +546,7 @@ enum IpcCommand {
     ToggleNotifyPriceDrop,
     ToggleStartMinimized,
     ToggleCheckUpdates,
+    CheckUpdatesNow,
     InstallUpdate,
     ToggleContinuousAlarm,
     ToggleNotifyOtherSizes,
@@ -413,6 +557,9 @@ enum IpcCommand {
     },
     SetTheme {
         theme: String,
+    },
+    SetCutoutMode {
+        mode: String,
     },
     ToggleTargetSize {
         size: String,
@@ -504,6 +651,7 @@ struct UiStatePayload {
     update_installing: bool,
     language: String,
     theme: String,
+    cutout_mode: String,
     onboarding_completed: bool,
     status_label: String,
     global_paused: bool,
@@ -530,6 +678,7 @@ struct UiStatePayload {
     product_name: String,
     product_reference: String,
     product_color: String,
+    color_variants: Vec<ColorVariant>,
     product_price: String,
     target_sizes: Vec<String>,
     alert_sizes: Vec<String>,
@@ -842,6 +991,7 @@ impl SharedAppState {
             } else {
                 "plum".to_string()
             },
+            cutout_mode: self.config.cutout_mode.clone(),
             onboarding_completed: self.config.onboarding_completed,
             status_label,
             global_paused: self.global_paused,
@@ -868,6 +1018,9 @@ impl SharedAppState {
             product_name: product_name.clone(),
             product_reference,
             product_color,
+            color_variants: active_snap
+                .map(|s| s.color_variants.clone())
+                .unwrap_or_default(),
             product_price,
             target_sizes,
             alert_sizes: if !self.alert_sizes.is_empty() {
@@ -1600,8 +1753,19 @@ fn push_state_to_webview(webview: &WebView, state: &Arc<Mutex<SharedAppState>>) 
 fn main() {
     let mut config = AppConfig::load();
     config.normalize();
+
+    #[cfg(windows)]
+    let Some(_instance_guard) = SingleInstanceGuard::acquire(&config.language) else {
+        return;
+    };
+
     if let Some(arg) = std::env::args().nth(1) {
-        if is_valid_zara_url(&arg) && !config.watchlist.iter().any(|w| w.url == arg.trim()) {
+        if is_valid_zara_url(&arg)
+            && !config
+                .watchlist
+                .iter()
+                .any(|w| is_same_product_variant(&w.url, &arg))
+        {
             let id = config.next_unique_item_id();
             let item = WatchedItem::new(id.clone(), arg, vec!["M".to_string()]);
             config.watchlist.push(item);
@@ -1620,7 +1784,7 @@ fn main() {
         .with_title("Zara Stock Checker")
         .with_inner_size(LogicalSize::new(1360.0, 840.0))
         .with_min_inner_size(LogicalSize::new(960.0, 680.0))
-        .with_visible(!start_minimized);
+        .with_visible(false);
     if let Some(icon) = window_icon {
         win_builder = win_builder.with_window_icon(Some(icon));
     }
@@ -1711,9 +1875,33 @@ fn main() {
     let ipc_wake = Arc::clone(&wake_notify);
     let ipc_rt = rt_handle.clone();
 
+    let (initial_bg, initial_state_script) = {
+        let payload = lock_state(&shared_state).to_ui_payload();
+        let bg: (u8, u8, u8, u8) = if payload.theme == "obsidian" {
+            (0, 0, 0, 255)
+        } else {
+            (22, 16, 20, 255)
+        };
+        let json = serde_json::to_string(&payload)
+            .unwrap_or_else(|_| "null".to_string())
+            .replace('\u{2028}', "\\u2028")
+            .replace('\u{2029}', "\\u2029");
+        (bg, format!("window.__INITIAL_STATE__ = {json};"))
+    };
+
+    if !start_minimized {
+        let rev_proxy = proxy.clone();
+        rt_handle.spawn(async move {
+            tokio::time::sleep(Duration::from_millis(350)).await;
+            let _ = rev_proxy.send_event(UserEvent::RevealInitialWindow);
+        });
+    }
+
     let mut web_context = WebContext::new(webview_data_dir("WebView2"));
 
     let webview = WebViewBuilder::with_web_context(&mut web_context)
+        .with_background_color(initial_bg)
+        .with_initialization_script(&initial_state_script)
         .with_custom_protocol("zaraapp".into(), move |_id, request| {
             let path = request.uri().path();
             if path == "/logo.png" {
@@ -1775,6 +1963,7 @@ fn main() {
             match cmd {
                 IpcCommand::Ready => {
                     let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                    let _ = ipc_proxy.send_event(UserEvent::RevealInitialWindow);
                 }
                 IpcCommand::TogglePause => {
                     let eff;
@@ -1891,6 +2080,42 @@ fn main() {
                     persist_config_snapshot(&s);
                     let _ = ipc_proxy.send_event(UserEvent::SyncUi);
                 }
+                IpcCommand::CheckUpdatesNow => {
+                    let (repo, lang) = {
+                        let s = lock_state(&ipc_state);
+                        let custom = s.config.github_repo.trim().to_string();
+                        let target = if custom.is_empty() {
+                            DEFAULT_GITHUB_REPO.to_string()
+                        } else {
+                            custom
+                        };
+                        (target, s.lang().to_string())
+                    };
+                    let u_state = Arc::clone(&ipc_state);
+                    let u_proxy = ipc_proxy.clone();
+                    ipc_rt.spawn(async move {
+                        match check_github_update(&repo).await {
+                            Some((tag, url, asset_url)) => {
+                                let mut s = lock_state(&u_state);
+                                s.update_available = Some((tag.clone(), url, asset_url));
+                                s.set_toast(if lang == "tr" {
+                                    format!("Yeni sürüm bulundu: {tag}")
+                                } else {
+                                    format!("New update available: {tag}")
+                                });
+                            }
+                            None => {
+                                let mut s = lock_state(&u_state);
+                                s.set_toast(if lang == "tr" {
+                                    format!("Uygulama güncel (v{APP_VERSION})")
+                                } else {
+                                    format!("App is up to date (v{APP_VERSION})")
+                                });
+                            }
+                        }
+                        let _ = u_proxy.send_event(UserEvent::SyncUi);
+                    });
+                }
                 IpcCommand::InstallUpdate => {
                     let (asset_url, html_url, already) = {
                         let mut s = lock_state(&ipc_state);
@@ -1915,7 +2140,9 @@ fn main() {
                         let u_state = Arc::clone(&ipc_state);
                         let u_proxy = ipc_proxy.clone();
                         ipc_rt.spawn(async move {
-                            if let Err(err) = download_and_install_update(url).await {
+                            if let Err(err) =
+                                download_and_install_update(url, Arc::clone(&u_state)).await
+                            {
                                 let mut s = lock_state(&u_state);
                                 s.update_installing = false;
                                 s.set_toast(format!("Update failed: {err}"));
@@ -1973,6 +2200,16 @@ fn main() {
                         "obsidian".to_string()
                     } else {
                         "plum".to_string()
+                    };
+                    persist_config_snapshot(&s);
+                    let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                }
+                IpcCommand::SetCutoutMode { mode } => {
+                    let mut s = lock_state(&ipc_state);
+                    s.config.cutout_mode = match mode.trim().to_ascii_lowercase().as_str() {
+                        "original" => "original".to_string(),
+                        "balanced" => "balanced".to_string(),
+                        _ => "strong".to_string(),
                     };
                     persist_config_snapshot(&s);
                     let _ = ipc_proxy.send_event(UserEvent::SyncUi);
@@ -2047,7 +2284,7 @@ fn main() {
                                 .config
                                 .watchlist
                                 .iter()
-                                .find(|w| w.url == trimmed)
+                                .find(|w| is_same_product_variant(&w.url, &trimmed))
                                 .map(|w| w.id.clone())
                             {
                                 s.priority_item_id = Some(existing.clone());
@@ -2392,11 +2629,21 @@ fn main() {
     let has_tray = tray_icon.is_some();
     let _tray_guard = tray_icon;
     let mut last_sleep_prevented = should_prevent_sleep;
+    let mut window_revealed = start_minimized;
 
     event_loop.run(move |event, elwt, control_flow| {
+        #[cfg(windows)]
+        let _keep_mutex = &_instance_guard;
         *control_flow = ControlFlow::Wait;
 
         match event {
+            Event::UserEvent(UserEvent::RevealInitialWindow) => {
+                if !window_revealed {
+                    window_revealed = true;
+                    window.set_visible(true);
+                    window.set_focus();
+                }
+            }
             Event::UserEvent(UserEvent::SyncUi) => {
                 let desired_sleep = {
                     let s = lock_state(&shared_state);
@@ -2409,6 +2656,7 @@ fn main() {
                 push_state_to_webview(&webview, &shared_state);
             }
             Event::UserEvent(UserEvent::ShowMainWindow) => {
+                window_revealed = true;
                 #[cfg(windows)]
                 alerts::restore_if_minimized(window.hwnd());
                 window.set_visible(true);
@@ -2452,11 +2700,17 @@ fn main() {
                 push_state_to_webview(&webview, &shared_state);
             }
             Event::UserEvent(UserEvent::QuitApp) => {
-                lock_state(&shared_state).alarm.stop();
+                let cfg_snap = {
+                    let s = lock_state(&shared_state);
+                    s.alarm.stop();
+                    s.config.clone()
+                };
+                flush_config_now(&cfg_snap);
                 power::apply_sleep_prevention(false);
                 *control_flow = ControlFlow::Exit;
             }
             Event::UserEvent(UserEvent::ActivateRedScreen) => {
+                window_revealed = true;
                 push_state_to_webview(&webview, &shared_state);
                 #[cfg(windows)]
                 alerts::restore_if_minimized(window.hwnd());
@@ -2622,7 +2876,12 @@ fn main() {
                     // Hide to system tray so monitoring continues quietly in background
                     window.set_visible(false);
                 } else {
-                    lock_state(&shared_state).alarm.stop();
+                    let cfg_snap = {
+                        let s = lock_state(&shared_state);
+                        s.alarm.stop();
+                        s.config.clone()
+                    };
+                    flush_config_now(&cfg_snap);
                     power::apply_sleep_prevention(false);
                     *control_flow = ControlFlow::Exit;
                 }

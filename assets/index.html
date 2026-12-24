@@ -1,12 +1,14 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Zara Stock Checker</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>
+    if (window.__INITIAL_STATE__ && window.__INITIAL_STATE__.theme === 'obsidian') {
+      document.documentElement.setAttribute('data-theme', 'obsidian');
+    }
+  </script>
   <style>
     :root {
       color-scheme: dark;
@@ -38,8 +40,14 @@
       --switch-off: #3A2C34;
       --switch-knob: #C9BDC2;
       --stage-ctrl-bg: rgba(22, 16, 20, 0.78);
-      --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-      --font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+      --placeholder: #7D6D74;
+      --step-done: rgba(242, 184, 198, 0.45);
+      --backdrop: rgba(10, 6, 8, 0.62);
+      --alert-bar-bg: rgba(20, 4, 8, 0.44);
+      --scrollbar-thumb: rgba(242, 184, 198, 0.18);
+      --scrollbar-thumb-hover: rgba(242, 184, 198, 0.34);
+      --font-sans: 'Segoe UI Variable Text', 'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif;
+      --font-mono: 'Cascadia Mono', 'JetBrains Mono', Consolas, monospace;
       --radius-lg: 16px;
       --radius-md: 12px;
       --radius-sm: 8px;
@@ -76,7 +84,19 @@
       --switch-off: #2B2B2B;
       --switch-knob: #BDBDBD;
       --stage-ctrl-bg: rgba(10, 10, 10, 0.82);
+      --placeholder: #666666;
+      --step-done: rgba(255, 255, 255, 0.45);
+      --backdrop: rgba(0, 0, 0, 0.74);
+      --alert-bar-bg: rgba(255, 255, 255, 0.10);
+      --scrollbar-thumb: rgba(255, 255, 255, 0.18);
+      --scrollbar-thumb-hover: rgba(255, 255, 255, 0.34);
     }
+
+    ::selection { background: var(--target-pill-bg); color: var(--text); }
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
 
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     [hidden] { display: none !important; }
@@ -166,7 +186,7 @@
       transition: border-color var(--ease);
     }
     .input:focus { border-color: var(--primary); }
-    .input::placeholder { color: #6E6167; }
+    .input::placeholder { color: var(--placeholder); opacity: 1; }
 
     /* ==================== SHELL ==================== */
     .shell {
@@ -360,6 +380,48 @@
     .product-title { font-size: clamp(16px, 1.05vw, 19px); font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; }
     .product-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-top: 5px; }
     .product-price { color: var(--text); font-weight: 600; }
+
+    .color-variants {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 9px;
+      margin-top: 10px;
+    }
+    .color-swatches {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .color-dot {
+      position: relative;
+      width: 18px;
+      height: 18px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: linear-gradient(135deg, var(--surface-elevated) 50%, var(--muted) 50%);
+      transition: transform var(--ease), border-color var(--ease), box-shadow var(--ease);
+      flex-shrink: 0;
+    }
+    .color-dot:hover { transform: scale(1.14); border-color: var(--primary); }
+    .color-dot.current {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+      cursor: default;
+    }
+    .color-dot.tracked:not(.current) {
+      box-shadow: inset 0 0 0 2px var(--surface);
+      border-color: var(--primary);
+    }
+    .color-variant-hint {
+      font-size: 11.5px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 240px;
+    }
 
     .item-actions {
       display: flex;
@@ -606,7 +668,7 @@
     .step-item .line { height: 3px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); }
     .step-item.active { color: var(--primary); }
     .step-item.active .line { background: var(--primary); }
-    .step-item.done .line { background: rgba(242, 184, 198, 0.45); }
+    .step-item.done .line { background: var(--step-done); }
     .onboard-head { display: flex; align-items: center; gap: 14px; }
     .onboard-logo { width: 46px; height: 46px; border-radius: 12px; }
     .onboard-title { font-size: 20px; font-weight: 600; }
@@ -624,8 +686,7 @@
       font-size: 15px;
       font-weight: 600;
     }
-    .onboard-size-btn.selected { border-color: var(--primary); background: rgba(242, 184, 198, 0.12); color: var(--primary); }
-    :root[data-theme="obsidian"] .onboard-size-btn.selected { background: rgba(255, 255, 255, 0.1); }
+    .onboard-size-btn.selected { border-color: var(--primary); background: var(--target-pill-bg); color: var(--primary); }
     .theme-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
     .theme-card {
       display: flex; align-items: center; gap: 12px;
@@ -664,7 +725,7 @@
       position: fixed;
       inset: 0;
       z-index: 30;
-      background: rgba(10, 6, 8, 0.62);
+      background: var(--backdrop);
       display: flex;
       justify-content: flex-end;
     }
@@ -725,10 +786,61 @@
     .alert-size-chip { min-width: 96px; padding: 12px 24px; border-radius: 14px; background: rgba(255, 255, 255, 0.14); border: 2px solid rgba(255, 255, 255, 0.55); font-size: 46px; font-weight: 700; line-height: 1; }
     .alert-title { font-size: 24px; font-weight: 600; max-width: 680px; }
     .alert-meta { font-size: 14px; opacity: 0.9; }
-    .alert-bar { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; padding: 8px; border-radius: 999px; background: rgba(20, 4, 8, 0.44); border: 1px solid rgba(255, 255, 255, 0.22); }
+    .alert-bar { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; padding: 8px; border-radius: 999px; background: var(--alert-bar-bg); border: 1px solid rgba(255, 255, 255, 0.22); }
     .alert-bar .btn { border-radius: 999px; height: 40px; padding: 0 20px; }
     .alert-bar .btn-white { background: #FFFFFF; color: var(--critical-bottom); font-weight: 700; }
     .alert-bar .btn-outline-white { border: 1px solid rgba(255, 255, 255, 0.38); color: #FFFFFF; }
+
+    .update-card {
+      position: fixed;
+      bottom: 48px;
+      right: 26px;
+      z-index: 48;
+      width: min(328px, calc(100vw - 36px));
+      padding: 14px 16px;
+      border-radius: var(--radius-md);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      animation: panelIn 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .update-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .update-card-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .update-ver-pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--target-pill-bg);
+      color: var(--primary);
+    }
+    .update-card-desc {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    .update-card-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 2px;
+    }
+    .update-card-actions .btn-primary { flex: 1; }
 
     .toast {
       position: fixed;
@@ -816,6 +928,10 @@
             <span id="product-color">—</span>
             <span>·</span>
             <span class="product-price" id="product-price">—</span>
+          </div>
+          <div class="color-variants" id="color-variants" hidden>
+            <div class="color-swatches" id="color-swatches"></div>
+            <span class="color-variant-hint" id="color-variant-hint"></span>
           </div>
           <div class="item-actions">
             <button type="button" class="btn btn-secondary btn-sm" id="btn-item-pause">Pause</button>
@@ -987,7 +1103,7 @@
       <div class="drawer-head">
         <div>
           <h2 id="st-heading">Settings</h2>
-          <span class="mono" id="st-version" style="font-size:11.5px; color:var(--muted);">v1.0.2</span>
+          <span class="mono" id="st-version" style="font-size:11.5px; color:var(--muted);">v1.0.4</span>
         </div>
         <button type="button" class="icon-btn" id="btn-close-settings">✕</button>
       </div>
@@ -1051,7 +1167,10 @@
           <button type="button" class="btn btn-secondary" id="btn-test-target">Test Red Alert</button>
           <button type="button" class="btn btn-secondary" id="btn-test-other">Test Other Size</button>
         </div>
-        <button type="button" class="btn btn-secondary" id="btn-clear-cache" style="width:100%;">Clear Cache</button>
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary" id="btn-check-updates">Check Updates</button>
+          <button type="button" class="btn btn-secondary" id="btn-clear-cache">Clear Cache</button>
+        </div>
       </div>
     </aside>
   </div>
@@ -1066,6 +1185,21 @@
       <button type="button" class="btn btn-white" id="btn-alert-open">Open Product</button>
       <button type="button" class="btn btn-outline-white" id="btn-alert-mute">Mute</button>
       <button type="button" class="btn btn-outline-white" id="btn-alert-dismiss">Dismiss (ESC)</button>
+    </div>
+  </div>
+
+  <div class="update-card" id="update-card" hidden>
+    <div class="update-card-head">
+      <div class="update-card-title">
+        <span id="upd-card-title">Update available</span>
+        <span class="update-ver-pill mono" id="upd-card-ver"></span>
+      </div>
+      <button type="button" class="icon-btn" id="btn-upd-dismiss" style="width:26px;height:26px;font-size:12px" aria-label="Close">✕</button>
+    </div>
+    <p class="update-card-desc" id="upd-card-desc">Downloads, installs, and restarts automatically while preserving your watchlist and settings.</p>
+    <div class="update-card-actions">
+      <button type="button" class="btn btn-primary btn-sm" id="btn-upd-install">Install Now</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-upd-later">Later</button>
     </div>
   </div>
 
@@ -1084,6 +1218,7 @@
       var obDismissed = false;
       var currentGalleryIdx = 0;
       var currentImageKey = '';
+      var dismissedUpdateTag = '';
 
       var I18N = {
         en: {
@@ -1187,11 +1322,21 @@
           tgUpdT: 'Automatic update check', tgUpdD: 'Check GitHub Releases for new versions',
           save: 'Save', sendTest: 'Send Test',
           testTarget: 'Test Red Alert', testOther: 'Test Other Size',
+          checkUpdates: 'Check Updates',
           clearCache: 'Clear Cache',
           alertBadge: 'TARGET SIZE IN STOCK',
           openProduct: 'Open Product', mute: 'Mute', dismiss: 'Dismiss (ESC)',
           updateTxt: 'Update {v}',
-          updateInstallingTxt: 'Updating {v}…'
+          updateInstallingTxt: 'Updating {v}…',
+          updCardTitle: 'New update ready',
+          updCardDesc: 'Installs and restarts automatically while keeping your watchlist and settings.',
+          updInstallNow: 'Install Now',
+          updInstallingBtn: 'Downloading & installing…',
+          updLater: 'Later',
+          colorsDefaultHint: 'Other colors · Click to add',
+          colorCurrentHint: '{c} · Current',
+          colorTrackedHint: '{c} · In watchlist (switch)',
+          colorAddHint: '{c} · Add this color'
         },
         tr: {
           disclaimer: 'Resmi değildir · Zara veya Inditex ile bağlantılı değildir',
@@ -1294,11 +1439,21 @@
           tgUpdT: 'Otomatik güncelleme kontrolü', tgUpdD: 'GitHub Releases üzerinde yeni sürüm ara',
           save: 'Kaydet', sendTest: 'Test Gönder',
           testTarget: 'Kırmızı Alarm Testi', testOther: 'Diğer Beden Testi',
+          checkUpdates: 'Güncelleme Denetle',
           clearCache: 'Önbelleği Temizle',
           alertBadge: 'HEDEF BEDEN STOKTA',
           openProduct: 'Ürüne Git', mute: 'Sustur', dismiss: 'Kapat (ESC)',
           updateTxt: 'Yeni sürüm: {v}',
-          updateInstallingTxt: 'Güncelleniyor: {v}…'
+          updateInstallingTxt: 'Güncelleniyor: {v}…',
+          updCardTitle: 'Yeni güncelleme hazır',
+          updCardDesc: 'Ayarlarınız ve takip listeniz korunarak otomatik kurulup yeniden başlatılır.',
+          updInstallNow: 'Şimdi Yükle',
+          updInstallingBtn: 'İndiriliyor ve kuruluyor…',
+          updLater: 'Sonra',
+          colorsDefaultHint: 'Diğer renkler · Eklemek için tıklayın',
+          colorCurrentHint: '{c} · Seçili',
+          colorTrackedHint: '{c} · Takipte (geçiş yap)',
+          colorAddHint: '{c} · Bu rengi takibe ekle'
         }
       };
 
@@ -1315,6 +1470,8 @@
       }
       function showToast(msg) {
         var el = document.getElementById('toast');
+        var updCard = document.getElementById('update-card');
+        el.style.bottom = (updCard && !updCard.hidden) ? '194px' : '50px';
         el.textContent = msg;
         el.hidden = false;
         if (toastTimer) clearTimeout(toastTimer);
@@ -1322,10 +1479,8 @@
       }
 
       function getCutoutMode() {
-        try {
-          var m = localStorage.getItem('zara_cutout_mode');
-          if (m === 'original' || m === 'balanced' || m === 'strong') return m;
-        } catch (_) {}
+        var m = currentState && currentState.cutout_mode;
+        if (m === 'original' || m === 'balanced' || m === 'strong') return m;
         return 'strong';
       }
 
@@ -1339,17 +1494,17 @@
         if (hintEl) hintEl.textContent = t(hintKey);
       }
 
-      /* v4 Studio-Aware Cutout: 6-point backdrop field + illumination-invariant shadow peeling + contact penumbra + enclosed holes + halo decontamination */
-      function removeBackgroundV4(imgEl, mode) {
+      /* v4 Studio-Aware Cutout (Optimized BFS bands + async Blob URL output) */
+      function removeBackgroundV4(imgEl, mode, done) {
         mode = mode || getCutoutMode();
-        if (mode === 'original') return imgEl.src || null;
+        if (mode === 'original') { done(imgEl.src || null); return; }
         var origW = imgEl.naturalWidth, origH = imgEl.naturalHeight;
-        if (!origW || !origH) return null;
-        var maxDim = 900;
+        if (!origW || !origH) { done(null); return; }
+        var maxDim = 760;
         var scale = Math.min(1, maxDim / Math.max(origW, origH));
         var w = Math.max(1, Math.round(origW * scale));
         var h = Math.max(1, Math.round(origH * scale));
-        if (w < 24 || h < 24) return null;
+        if (w < 24 || h < 24) { done(null); return; }
 
         var canvas = document.createElement('canvas');
         canvas.width = w; canvas.height = h;
@@ -1421,7 +1576,7 @@
             gRs.push(cc[0]); gGs.push(cc[1]); gBs.push(cc[2]);
           }
         }
-        if (lightCount < 4) return null;
+        if (lightCount < 4) { done(null); return; }
 
         var medR = medianOf(gRs), medG = medianOf(gGs), medB = medianOf(gBs);
         for (var cj = 0; cj < 6; cj++) {
@@ -1646,37 +1801,44 @@
         }
 
         var distFromBg = new Uint8Array(total);
+        var bHead = 0, bTail = 0;
         for (var iB = 0; iB < total; iB++) distFromBg[iB] = bgMask[iB] ? 0 : 4;
         for (var y1 = 0; y1 < h; y1++) {
+          var r1 = y1 * w;
           for (var x1 = 0; x1 < w; x1++) {
-            var p1 = y1 * w + x1;
+            var p1 = r1 + x1;
             if (bgMask[p1]) continue;
             var touch0 = false;
             for (var dy1 = -1; dy1 <= 1 && !touch0; dy1++) {
               var ny1 = y1 + dy1; if (ny1 < 0 || ny1 >= h) continue;
+              var nr1 = ny1 * w;
               for (var dx1 = -1; dx1 <= 1; dx1++) {
                 var nx1 = x1 + dx1; if (nx1 < 0 || nx1 >= w) continue;
-                if (bgMask[ny1 * w + nx1]) { touch0 = true; break; }
+                if (bgMask[nr1 + nx1]) { touch0 = true; break; }
               }
             }
-            if (touch0) distFromBg[p1] = 1;
+            if (touch0) {
+              distFromBg[p1] = 1;
+              queue[bTail++] = p1;
+            }
           }
         }
-        for (var band = 2; band <= 3; band++) {
-          var prevBand = band - 1;
-          for (var yb = 0; yb < h; yb++) {
-            for (var xb = 0; xb < w; xb++) {
-              var pb2 = yb * w + xb;
-              if (distFromBg[pb2] !== 4) continue;
-              var touchPrev = false;
-              for (var dyb = -1; dyb <= 1 && !touchPrev; dyb++) {
-                var nyb = yb + dyb; if (nyb < 0 || nyb >= h) continue;
-                for (var dxb = -1; dxb <= 1; dxb++) {
-                  var nxb = xb + dxb; if (nxb < 0 || nxb >= w) continue;
-                  if (distFromBg[nyb * w + nxb] === prevBand) { touchPrev = true; break; }
-                }
+        while (bHead < bTail) {
+          var bp = queue[bHead++];
+          var curBand = distFromBg[bp];
+          if (curBand >= 3) continue;
+          var nextBand = curBand + 1;
+          var bx = bp % w, by = (bp - bx) / w;
+          for (var dyb = -1; dyb <= 1; dyb++) {
+            var nyb = by + dyb; if (nyb < 0 || nyb >= h) continue;
+            var nrb = nyb * w;
+            for (var dxb = -1; dxb <= 1; dxb++) {
+              var nxb = bx + dxb; if (nxb < 0 || nxb >= w) continue;
+              var npb = nrb + nxb;
+              if (distFromBg[npb] === 4) {
+                distFromBg[npb] = nextBand;
+                if (nextBand < 3) queue[bTail++] = npb;
               }
-              if (touchPrev) distFromBg[pb2] = band;
             }
           }
         }
@@ -1803,7 +1965,7 @@
             }
           }
         }
-        if (maxX <= minX || maxY <= minY) return null;
+        if (maxX <= minX || maxY <= minY) { done(null); return; }
         var pad = 2;
         var sx0 = Math.max(0, minX - pad), sy0 = Math.max(0, minY - pad);
         var sx1 = Math.min(w - 1, maxX + pad), sy1 = Math.min(h - 1, maxY + pad);
@@ -1811,10 +1973,33 @@
         var outC = document.createElement('canvas');
         outC.width = tw; outC.height = th;
         outC.getContext('2d').drawImage(canvas, sx0, sy0, tw, th, 0, 0, tw, th);
-        return outC.toDataURL('image/png');
+        if (outC.toBlob) {
+          outC.toBlob(function (blob) {
+            if (blob) done(URL.createObjectURL(blob));
+            else { try { done(outC.toDataURL('image/png')); } catch (_) { done(null); } }
+          }, 'image/png');
+        } else {
+          try { done(outC.toDataURL('image/png')); } catch (_) { done(null); }
+        }
       }
 
       var galleries = {};
+
+      function revokeGalleryUrls(g) {
+        if (!g || !g.urls) return;
+        g.urls.forEach(function (u) {
+          if (typeof u === 'string' && u.indexOf('blob:') === 0) {
+            try { URL.revokeObjectURL(u); } catch (_) {}
+          }
+        });
+      }
+
+      function clearAllGalleries() {
+        Object.keys(galleries).forEach(function (k) {
+          revokeGalleryUrls(galleries[k]);
+        });
+        galleries = {};
+      }
 
       function loadOneImage(src, cb) {
         var im = new Image();
@@ -1824,7 +2009,7 @@
         im.src = src;
       }
 
-      /* Downloads all images of an item concurrently and cuts out sequentially in async slices for smooth UI. */
+      /* Downloads all images concurrently and processes strictly in slot order without blocking UI. */
       function prepareGallery(itemId, seq, count) {
         var mode = getCutoutMode();
         var key = itemId + ':' + seq + ':' + mode;
@@ -1835,32 +2020,10 @@
         var loaded = new Array(count);
         var loadedCount = 0;
         var processedIdx = 0;
-        var processingStarted = false;
+        var busy = false;
 
-        function processNext() {
-          if (galleries[key] !== g) return;
-          while (processedIdx < count && loaded[processedIdx] !== undefined) {
-            var im = loaded[processedIdx++];
-            if (im) {
-              if (!g.raw) g.raw = im.src;
-              if (mode === 'original') {
-                g.urls.push(im.src);
-              } else {
-                var cleaned = null;
-                try { cleaned = removeBackgroundV4(im, mode); } catch (_) {}
-                if (cleaned) g.urls.push(cleaned);
-              }
-              if (currentState && currentState.active_item_id === itemId) {
-                currentImageKey = '';
-                renderStageImage(currentState);
-              }
-            }
-            if (processedIdx < count && loaded[processedIdx] !== undefined) {
-              setTimeout(processNext, 0);
-              return;
-            }
-          }
-          if (loadedCount === count && processedIdx >= count) {
+        function finishIfDone() {
+          if (loadedCount === count && processedIdx >= count && !g.ready) {
             g.ready = true;
             if (currentState && currentState.active_item_id === itemId) {
               currentImageKey = '';
@@ -1869,17 +2032,53 @@
           }
         }
 
+        function processNext() {
+          if (busy || galleries[key] !== g) return;
+          while (processedIdx < count && loaded[processedIdx] !== undefined) {
+            var im = loaded[processedIdx++];
+            if (!im) continue;
+            if (!g.raw) g.raw = im.src;
+            if (mode === 'original') {
+              g.urls.push(im.src);
+              if (currentState && currentState.active_item_id === itemId) {
+                currentImageKey = '';
+                renderStageImage(currentState);
+              }
+              setTimeout(processNext, 0);
+              return;
+            }
+            busy = true;
+            try {
+              removeBackgroundV4(im, mode, function (cleaned) {
+                busy = false;
+                if (galleries[key] !== g) {
+                  if (cleaned && cleaned.indexOf('blob:') === 0) {
+                    try { URL.revokeObjectURL(cleaned); } catch (_) {}
+                  }
+                  return;
+                }
+                if (cleaned) g.urls.push(cleaned);
+                if (currentState && currentState.active_item_id === itemId) {
+                  currentImageKey = '';
+                  renderStageImage(currentState);
+                }
+                setTimeout(processNext, 0);
+              });
+            } catch (_) {
+              busy = false;
+              setTimeout(processNext, 0);
+            }
+            return;
+          }
+          finishIfDone();
+        }
+
         for (var idx = 0; idx < count; idx++) {
           (function (slotIdx) {
             loadOneImage('http://zaraapp.localhost/product-image?id=' + encodeURIComponent(itemId) + '&idx=' + slotIdx + '&v=' + seq, function (im) {
               loaded[slotIdx] = im || null;
               loadedCount++;
-              if (!processingStarted) {
-                processingStarted = true;
-                setTimeout(processNext, 0);
-              } else if (slotIdx === processedIdx) {
-                setTimeout(processNext, 0);
-              }
+              if (!busy) setTimeout(processNext, 0);
             });
           })(idx);
         }
@@ -1887,13 +2086,15 @@
 
       function pruneGalleries(state) {
         var keep = {};
+        var mode = getCutoutMode();
         (state.watchlist || []).forEach(function (item) {
-          if (item.image_proxy_seq) keep[item.id + ':' + item.image_proxy_seq] = true;
+          if (item.image_proxy_seq) keep[item.id + ':' + item.image_proxy_seq + ':' + mode] = true;
         });
         Object.keys(galleries).forEach(function (k) {
-          var parts = k.split(':');
-          var base = parts[0] + ':' + parts[1];
-          if (!keep[base]) delete galleries[k];
+          if (!keep[k]) {
+            revokeGalleryUrls(galleries[k]);
+            delete galleries[k];
+          }
         });
       }
 
@@ -1971,6 +2172,8 @@
       var lastStaticLang = '';
       var lastAppliedTheme = '';
       var lastWatchlistKey = '';
+      var lastVariantsKey = '';
+      var lastCutoutMode = '';
       var lastSizesKey = '';
       var lastPricesKey = '';
       var lastLogsKey = '';
@@ -2057,7 +2260,12 @@
         document.getElementById('btn-test-remote').textContent = t('sendTest');
         document.getElementById('btn-test-target').textContent = t('testTarget');
         document.getElementById('btn-test-other').textContent = t('testOther');
+        document.getElementById('btn-check-updates').textContent = t('checkUpdates');
         document.getElementById('btn-clear-cache').textContent = t('clearCache');
+
+        document.getElementById('upd-card-title').textContent = t('updCardTitle');
+        document.getElementById('upd-card-desc').textContent = t('updCardDesc');
+        document.getElementById('btn-upd-later').textContent = t('updLater');
 
         document.getElementById('alert-badge-text').textContent = t('alertBadge');
         document.getElementById('btn-alert-open').textContent = t('openProduct');
@@ -2186,6 +2394,56 @@
           document.getElementById('btn-item-snooze').textContent = t('snooze30');
         }
 
+        // Color variant dots (switch if already tracked, or 1-click add to watchlist)
+        var variants = state.color_variants || [];
+        var varBox = document.getElementById('color-variants');
+        var varKey = curLang + '|' + (state.active_item_id || '') + '|' + wl.map(function (w) { return w.id + '=' + w.url; }).join(',') + '|' + variants.map(function (v) {
+          return (v.product_id || '') + ':' + v.name + ':' + (v.hex_code || '') + ':' + (v.is_current ? 1 : 0);
+        }).join(';');
+        if (varKey !== lastVariantsKey) {
+          lastVariantsKey = varKey;
+          var swBox = document.getElementById('color-swatches');
+          var hintEl = document.getElementById('color-variant-hint');
+          swBox.innerHTML = '';
+          if (variants.length > 1) {
+            varBox.hidden = false;
+            hintEl.textContent = t('colorsDefaultHint');
+            variants.forEach(function (v) {
+              var existing = wl.find(function (w) {
+                return w.url === v.url || (v.product_id && w.url.indexOf('v1=' + v.product_id) !== -1);
+              });
+              var dot = document.createElement('button');
+              dot.type = 'button';
+              dot.className = 'color-dot' + (v.is_current ? ' current' : (existing ? ' tracked' : ''));
+              if (v.hex_code) dot.style.background = v.hex_code;
+              var labelTxt = v.is_current
+                ? t('colorCurrentHint').replace('{c}', v.name)
+                : (existing ? t('colorTrackedHint').replace('{c}', v.name) : t('colorAddHint').replace('{c}', v.name));
+              dot.title = labelTxt;
+              dot.setAttribute('aria-label', labelTxt);
+              dot.addEventListener('mouseenter', function () { hintEl.textContent = labelTxt; });
+              dot.addEventListener('mouseleave', function () { hintEl.textContent = t('colorsDefaultHint'); });
+              dot.addEventListener('click', function () {
+                if (v.is_current) return;
+                currentGalleryIdx = 0;
+                currentImageKey = '';
+                if (existing) send({ cmd: 'select_product', id: existing.id });
+                else send({ cmd: 'add_product', url: v.url });
+              });
+              swBox.appendChild(dot);
+            });
+          } else {
+            varBox.hidden = true;
+          }
+        }
+
+        var curCutout = getCutoutMode();
+        if (curCutout !== lastCutoutMode) {
+          lastCutoutMode = curCutout;
+          syncCutoutModeUI();
+          currentImageKey = '';
+        }
+
         renderStageImage(state);
 
         // Sizes tab (rebuild only when sizes, targets, or language changes)
@@ -2293,13 +2551,23 @@
         document.getElementById('footer-state').textContent = state.status_label || t('waitingMeta');
         document.getElementById('engine-text').textContent = state.engine_key === 'fallback' ? t('engineFallback') : t('engineDirect');
         var upd = document.getElementById('update-banner');
+        var updCard = document.getElementById('update-card');
         if (state.update_available_tag) {
           upd.hidden = false;
           upd.textContent = state.update_installing
             ? t('updateInstallingTxt').replace('{v}', state.update_available_tag)
             : t('updateTxt').replace('{v}', state.update_available_tag);
+          var showCard = state.update_installing || (dismissedUpdateTag !== state.update_available_tag);
+          updCard.hidden = !showCard;
+          document.getElementById('upd-card-ver').textContent = state.update_available_tag;
+          var instBtn = document.getElementById('btn-upd-install');
+          instBtn.disabled = !!state.update_installing;
+          instBtn.textContent = state.update_installing ? t('updInstallingBtn') : t('updInstallNow');
+          document.getElementById('btn-upd-later').hidden = !!state.update_installing;
+          document.getElementById('btn-upd-dismiss').hidden = !!state.update_installing;
         } else {
           upd.hidden = true;
+          updCard.hidden = true;
         }
 
         var activeTheme = (state.theme === 'obsidian') ? 'obsidian' : 'plum';
@@ -2454,11 +2722,13 @@
       document.querySelectorAll('[data-cutout-mode]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var chosen = btn.getAttribute('data-cutout-mode') || 'strong';
-          try { localStorage.setItem('zara_cutout_mode', chosen); } catch (_) {}
+          if (currentState) currentState.cutout_mode = chosen;
+          lastCutoutMode = chosen;
           syncCutoutModeUI();
-          galleries = {};
+          clearAllGalleries();
           currentImageKey = '';
           currentGalleryIdx = 0;
+          send({ cmd: 'set_cutout_mode', mode: chosen });
           if (currentState) renderStageImage(currentState);
         });
       });
@@ -2508,16 +2778,29 @@
         send({ cmd: 'test_target_alert' });
       });
       document.getElementById('btn-test-other').addEventListener('click', function () { send({ cmd: 'test_other_alert' }); });
+      document.getElementById('btn-check-updates').addEventListener('click', function () {
+        dismissedUpdateTag = '';
+        send({ cmd: 'check_updates_now' });
+      });
       document.getElementById('btn-clear-cache').addEventListener('click', function () {
-        galleries = {}; currentImageKey = '';
+        clearAllGalleries(); currentImageKey = '';
         send({ cmd: 'clear_cache' });
       });
-      document.getElementById('update-banner').addEventListener('click', function () {
-        if (!currentState) return;
-        if (currentState.update_installing) return;
+      function triggerUpdateInstall() {
+        if (!currentState || currentState.update_installing) return;
         if (currentState.update_download_url) send({ cmd: 'install_update' });
         else if (currentState.update_available_url) send({ cmd: 'open_external_url', url: currentState.update_available_url });
-      });
+      }
+      document.getElementById('update-banner').addEventListener('click', triggerUpdateInstall);
+      document.getElementById('btn-upd-install').addEventListener('click', triggerUpdateInstall);
+      function dismissUpdateCard() {
+        if (currentState && currentState.update_available_tag) {
+          dismissedUpdateTag = currentState.update_available_tag;
+        }
+        document.getElementById('update-card').hidden = true;
+      }
+      document.getElementById('btn-upd-later').addEventListener('click', dismissUpdateCard);
+      document.getElementById('btn-upd-dismiss').addEventListener('click', dismissUpdateCard);
 
       // Red alert actions
       document.getElementById('btn-alert-open').addEventListener('click', function () { send({ cmd: 'open_product' }); });
@@ -2569,6 +2852,9 @@
       }
 
       window.__APP_UPDATE__ = renderState;
+      if (window.__INITIAL_STATE__) {
+        renderState(window.__INITIAL_STATE__);
+      }
       send({ cmd: 'ready' });
     })();
   </script>

@@ -106,6 +106,7 @@ pub struct AppConfig {
     pub active_item_id: Option<String>,
     pub language: String,
     pub theme: String,
+    pub cutout_mode: String,
     pub onboarding_completed: bool,
     pub base_interval_secs: u64,
     pub sound_muted: bool,
@@ -135,6 +136,7 @@ impl Default for AppConfig {
             active_item_id: None,
             language: detect_system_language().to_string(),
             theme: "plum".to_string(),
+            cutout_mode: "strong".to_string(),
             onboarding_completed: false,
             base_interval_secs: RECOMMENDED_INTERVAL_SECS,
             sound_muted: false,
@@ -226,6 +228,16 @@ impl AppConfig {
 
         self.target_sizes = normalize_target_sizes(&self.target_sizes);
         self.language = normalize_language(&self.language);
+        self.theme = if self.theme.trim().eq_ignore_ascii_case("obsidian") {
+            "obsidian".to_string()
+        } else {
+            "plum".to_string()
+        };
+        self.cutout_mode = match self.cutout_mode.trim().to_ascii_lowercase().as_str() {
+            "original" => "original".to_string(),
+            "balanced" => "balanced".to_string(),
+            _ => "strong".to_string(),
+        };
 
         // Migrate legacy single-product config into watchlist
         if self.watchlist.is_empty() && is_valid_zara_url(&self.product_url) {
@@ -321,13 +333,26 @@ impl AppConfig {
         }
     }
 
+    fn backup_path(path: &Path) -> PathBuf {
+        path.with_extension("json.bak")
+    }
+
     pub fn load_from(path: &Path) -> Self {
-        let Ok(raw) = fs::read_to_string(path) else {
-            return Self::default();
-        };
-        let mut cfg: Self = serde_json::from_str(&raw).unwrap_or_default();
-        cfg.normalize();
-        cfg
+        if let Ok(raw) = fs::read_to_string(path) {
+            if let Ok(mut cfg) = serde_json::from_str::<Self>(&raw) {
+                cfg.normalize();
+                return cfg;
+            }
+        }
+        let bak = Self::backup_path(path);
+        if let Ok(raw_bak) = fs::read_to_string(&bak) {
+            if let Ok(mut cfg) = serde_json::from_str::<Self>(&raw_bak) {
+                cfg.normalize();
+                let _ = cfg.save_to(path);
+                return cfg;
+            }
+        }
+        Self::default()
     }
 
     pub fn save(&self) -> Result<(), String> {
@@ -348,6 +373,11 @@ impl AppConfig {
 
         let json = serde_json::to_string_pretty(&normalized)
             .map_err(|e| format!("Failed to serialize config: {e}"))?;
+
+        if path.exists() {
+            let bak = Self::backup_path(path);
+            let _ = fs::copy(path, &bak);
+        }
 
         let tmp_path = path.with_extension("json.tmp");
         fs::write(&tmp_path, json).map_err(|e| format!("Failed to write temp config: {e}"))?;
@@ -512,5 +542,36 @@ mod tests {
         assert_eq!(cfg.watchlist.len(), 2);
         assert_ne!(cfg.watchlist[0].id, cfg.watchlist[1].id);
         assert_eq!(cfg.next_unique_item_id(), "item-3");
+    }
+
+    #[test]
+    fn recovers_watchlist_and_settings_from_backup_when_primary_is_corrupted() {
+        let path = unique_temp_path("backup-recover");
+        let item = WatchedItem::new(
+            "item-1".to_string(),
+            "https://www.zara.com/tr/tr/sample-p01234567.html?v1=999".to_string(),
+            vec!["M".to_string()],
+        );
+        let cfg = AppConfig {
+            watchlist: vec![item],
+            active_item_id: Some("item-1".to_string()),
+            theme: "obsidian".to_string(),
+            cutout_mode: "balanced".to_string(),
+            onboarding_completed: true,
+            ..AppConfig::default()
+        };
+        cfg.save_to(&path).expect("first save");
+        cfg.save_to(&path).expect("second save creates backup");
+
+        // Corrupt primary config file
+        fs::write(&path, "{broken json").expect("corrupt write");
+        let loaded = AppConfig::load_from(&path);
+        assert_eq!(loaded.watchlist.len(), 1);
+        assert_eq!(loaded.theme, "obsidian");
+        assert_eq!(loaded.cutout_mode, "balanced");
+
+        if let Some(dir) = path.parent() {
+            let _ = fs::remove_dir_all(dir);
+        }
     }
 }
