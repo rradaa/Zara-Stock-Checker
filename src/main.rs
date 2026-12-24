@@ -251,7 +251,7 @@ fn is_newer_version(latest_tag: &str, current: &str) -> bool {
     parse(latest_tag) > parse(current)
 }
 
-async fn check_github_update(repo: &str) -> Option<(String, String)> {
+async fn check_github_update(repo: &str) -> Option<(String, String, Option<String>)> {
     let repo = repo.trim().trim_matches('/');
     if repo.is_empty() || !repo.contains('/') || repo.contains(' ') {
         return None;
@@ -275,10 +275,81 @@ async fn check_github_update(repo: &str) -> Option<(String, String)> {
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
+    let asset_url = val
+        .get("assets")
+        .and_then(|a| a.as_array())
+        .and_then(|arr| {
+            arr.iter().find_map(|item| {
+                let name = item.get("name")?.as_str()?;
+                if name.to_ascii_lowercase().ends_with(".exe") {
+                    item.get("browser_download_url")
+                        .and_then(|u| u.as_str())
+                        .map(|s| s.to_string())
+                } else {
+                    None
+                }
+            })
+        });
     if is_newer_version(&tag, APP_VERSION) {
-        Some((tag, html_url))
+        Some((tag, html_url, asset_url))
     } else {
         None
+    }
+}
+
+async fn download_and_install_update(asset_url: String) -> Result<(), String> {
+    let client = shared_image_client().ok_or_else(|| "HTTP client unavailable".to_string())?;
+    let resp = client
+        .get(&asset_url)
+        .header(reqwest::header::USER_AGENT, "zara-stock-checker-updater")
+        .timeout(Duration::from_secs(120))
+        .send()
+        .await
+        .map_err(|e| format!("Download failed: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("Read failed: {e}"))?;
+    if bytes.len() < 100_000 {
+        return Err("Downloaded file is unexpectedly small".to_string());
+    }
+    let current_exe = std::env::current_exe().map_err(|e| format!("Exe path error: {e}"))?;
+    let temp_dir = std::env::temp_dir();
+    let temp_exe = temp_dir.join("zara-stock-checker-update.exe");
+    std::fs::write(&temp_exe, &bytes).map_err(|e| format!("Write failed: {e}"))?;
+
+    #[cfg(windows)]
+    {
+        let bat_path = temp_dir.join("zara-stock-checker-apply-update.bat");
+        let cur_str = current_exe.to_string_lossy().replace('"', "");
+        let tmp_str = temp_exe.to_string_lossy().replace('"', "");
+        let bat_content = format!(
+            "@echo off\r\n\
+            setlocal\r\n\
+            timeout /t 2 /nobreak > nul\r\n\
+            for /l %%i in (1,1,15) do (\r\n\
+                move /y \"{tmp_str}\" \"{cur_str}\" > nul 2>&1 && goto :done\r\n\
+                timeout /t 1 /nobreak > nul\r\n\
+            )\r\n\
+            :done\r\n\
+            start \"\" \"{cur_str}\"\r\n\
+            del \"%~f0\" > nul 2>&1\r\n"
+        );
+        std::fs::write(&bat_path, bat_content).map_err(|e| format!("Script write failed: {e}"))?;
+        std::process::Command::new("cmd")
+            .args(["/C", &bat_path.to_string_lossy()])
+            .spawn()
+            .map_err(|e| format!("Updater launch failed: {e}"))?;
+        std::process::exit(0);
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = current_exe;
+        Err("Auto-install is only supported on Windows".to_string())
     }
 }
 
@@ -332,6 +403,7 @@ enum IpcCommand {
     ToggleNotifyPriceDrop,
     ToggleStartMinimized,
     ToggleCheckUpdates,
+    InstallUpdate,
     ToggleContinuousAlarm,
     ToggleNotifyOtherSizes,
     ToggleFullscreenRedAlert,
@@ -428,6 +500,8 @@ struct UiStatePayload {
     app_version: String,
     update_available_tag: Option<String>,
     update_available_url: Option<String>,
+    update_download_url: Option<String>,
+    update_installing: bool,
     language: String,
     theme: String,
     onboarding_completed: bool,
@@ -498,7 +572,8 @@ struct SharedAppState {
     attempted_image_urls: HashMap<String, Vec<String>>,
     image_seq_by_item: HashMap<String, u64>,
     image_seq_counter: u64,
-    update_available: Option<(String, String)>,
+    update_available: Option<(String, String, Option<String>)>,
+    update_installing: bool,
     logs: VecDeque<LogEntry>,
     toast_seq: u64,
     last_toast: Option<ToastPayload>,
@@ -553,6 +628,7 @@ impl SharedAppState {
             image_seq_by_item: HashMap::new(),
             image_seq_counter: 0,
             update_available: None,
+            update_installing: false,
             logs,
             toast_seq: 0,
             last_toast: None,
@@ -756,8 +832,10 @@ impl SharedAppState {
 
         UiStatePayload {
             app_version: APP_VERSION.to_string(),
-            update_available_tag: self.update_available.as_ref().map(|(t, _)| t.clone()),
-            update_available_url: self.update_available.as_ref().map(|(_, u)| u.clone()),
+            update_available_tag: self.update_available.as_ref().map(|(t, _, _)| t.clone()),
+            update_available_url: self.update_available.as_ref().map(|(_, u, _)| u.clone()),
+            update_download_url: self.update_available.as_ref().and_then(|(_, _, d)| d.clone()),
+            update_installing: self.update_installing,
             language: lang.to_string(),
             theme: if self.config.theme == "obsidian" {
                 "obsidian".to_string()
@@ -921,8 +999,8 @@ fn spawn_polling_runtime(
                     let u_state = Arc::clone(&state);
                     let u_proxy = proxy.clone();
                     tokio::spawn(async move {
-                        if let Some((tag, url)) = check_github_update(&repo).await {
-                            lock_state(&u_state).update_available = Some((tag, url));
+                        if let Some((tag, url, asset_url)) = check_github_update(&repo).await {
+                            lock_state(&u_state).update_available = Some((tag, url, asset_url));
                             let _ = u_proxy.send_event(UserEvent::SyncUi);
                         }
                     });
@@ -1812,6 +1890,41 @@ fn main() {
                     s.config.check_updates = !s.config.check_updates;
                     persist_config_snapshot(&s);
                     let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                }
+                IpcCommand::InstallUpdate => {
+                    let (asset_url, html_url, already) = {
+                        let mut s = lock_state(&ipc_state);
+                        if s.update_installing {
+                            (None, None, true)
+                        } else if let Some((_, h_url, a_url)) = s.update_available.clone() {
+                            if a_url.is_some() {
+                                s.update_installing = true;
+                                (a_url, Some(h_url), false)
+                            } else {
+                                (None, Some(h_url), false)
+                            }
+                        } else {
+                            (None, None, false)
+                        }
+                    };
+                    if already {
+                        return;
+                    }
+                    if let Some(url) = asset_url {
+                        let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                        let u_state = Arc::clone(&ipc_state);
+                        let u_proxy = ipc_proxy.clone();
+                        ipc_rt.spawn(async move {
+                            if let Err(err) = download_and_install_update(url).await {
+                                let mut s = lock_state(&u_state);
+                                s.update_installing = false;
+                                s.set_toast(format!("Update failed: {err}"));
+                                let _ = u_proxy.send_event(UserEvent::SyncUi);
+                            }
+                        });
+                    } else if let Some(url) = html_url {
+                        let _ = open::that(url);
+                    }
                 }
                 IpcCommand::ToggleContinuousAlarm => {
                     let mut s = lock_state(&ipc_state);

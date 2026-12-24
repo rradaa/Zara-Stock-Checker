@@ -1190,7 +1190,8 @@
           clearCache: 'Clear Cache',
           alertBadge: 'TARGET SIZE IN STOCK',
           openProduct: 'Open Product', mute: 'Mute', dismiss: 'Dismiss (ESC)',
-          updateTxt: 'Update {v}'
+          updateTxt: 'Update {v}',
+          updateInstallingTxt: 'Updating {v}…'
         },
         tr: {
           disclaimer: 'Resmi değildir · Zara veya Inditex ile bağlantılı değildir',
@@ -1296,7 +1297,8 @@
           clearCache: 'Önbelleği Temizle',
           alertBadge: 'HEDEF BEDEN STOKTA',
           openProduct: 'Ürüne Git', mute: 'Sustur', dismiss: 'Kapat (ESC)',
-          updateTxt: 'Yeni sürüm: {v}'
+          updateTxt: 'Yeni sürüm: {v}',
+          updateInstallingTxt: 'Güncelleniyor: {v}…'
         }
       };
 
@@ -2293,7 +2295,9 @@
         var upd = document.getElementById('update-banner');
         if (state.update_available_tag) {
           upd.hidden = false;
-          upd.textContent = t('updateTxt').replace('{v}', state.update_available_tag);
+          upd.textContent = state.update_installing
+            ? t('updateInstallingTxt').replace('{v}', state.update_available_tag)
+            : t('updateTxt').replace('{v}', state.update_available_tag);
         } else {
           upd.hidden = true;
         }
@@ -2509,7 +2513,10 @@
         send({ cmd: 'clear_cache' });
       });
       document.getElementById('update-banner').addEventListener('click', function () {
-        if (currentState && currentState.update_available_url) send({ cmd: 'open_external_url', url: currentState.update_available_url });
+        if (!currentState) return;
+        if (currentState.update_installing) return;
+        if (currentState.update_download_url) send({ cmd: 'install_update' });
+        else if (currentState.update_available_url) send({ cmd: 'open_external_url', url: currentState.update_available_url });
       });
 
       // Red alert actions
