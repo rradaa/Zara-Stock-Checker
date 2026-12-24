@@ -1,0 +1,36 @@
+[package]
+name = "zara-stock-checker"
+version = "1.0.0"
+edition = "2021"
+description = "Unofficial desktop stock checker for Zara with plain product galleries, multi-size critical alerts, price history, and system tray"
+license = "MIT"
+
+[dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+open = "5"
+rand = "0.8"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "cookies", "gzip", "brotli", "deflate", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tao = "0.30"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+tray-icon = "0.19"
+url = "2"
+wry = "0.47"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Power",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

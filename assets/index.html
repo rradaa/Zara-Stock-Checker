@@ -1,0 +1,1921 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zara Stock Checker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #161014;
+      --surface: #1F171C;
+      --surface-elevated: #271D23;
+      --surface-hover: #2E2229;
+      --stage-top: #23191F;
+      --stage-bottom: #181115;
+      --border: rgba(242, 184, 198, 0.12);
+      --border-strong: rgba(242, 184, 198, 0.28);
+      --primary: #F2B8C6;
+      --primary-hover: #F7CCD6;
+      --on-primary: #1B0F14;
+      --text: #F4EFF1;
+      --muted: #A6989E;
+      --in-stock: #7EE09B;
+      --in-stock-bg: #14271B;
+      --low-stock: #F5C076;
+      --low-stock-bg: #292014;
+      --sold-out: #85787E;
+      --sold-out-bg: rgba(255, 255, 255, 0.045);
+      --error: #F29CA6;
+      --critical-top: #B8142E;
+      --critical-bottom: #8C0D22;
+      --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      --font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+      --radius-lg: 16px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+      --ease: 170ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    [hidden] { display: none !important; }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: clamp(13px, 0.82vw, 14.5px);
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; border: none; background: none; }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .mono { font-family: var(--font-mono); }
+
+    /* ==================== SHARED CONTROLS ==================== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: clamp(34px, 2.2vw, 40px);
+      padding: 0 clamp(12px, 0.9vw, 16px);
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 500;
+      transition: background var(--ease), border-color var(--ease), color var(--ease), opacity var(--ease);
+      white-space: nowrap;
+    }
+    .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: var(--on-primary); font-weight: 600; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-secondary { background: var(--surface-elevated); border: 1px solid var(--border); color: var(--text); }
+    .btn-secondary:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); }
+    .btn-ghost { color: var(--muted); padding: 0 10px; }
+    .btn-ghost:hover:not(:disabled) { color: var(--text); background: rgba(255, 255, 255, 0.045); }
+    .btn-sm { height: 30px; padding: 0 10px; font-size: 12px; }
+
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      transition: color var(--ease), background var(--ease), border-color var(--ease);
+    }
+    .icon-btn:hover { color: var(--text); background: var(--surface-elevated); border-color: var(--border-strong); }
+
+    .lang-switch {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .lang-switch button {
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .lang-switch button.active { background: var(--surface-elevated); color: var(--primary); }
+
+    .input {
+      width: 100%;
+      height: 38px;
+      padding: 0 12px;
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 12.5px;
+      outline: none;
+      transition: border-color var(--ease);
+    }
+    .input:focus { border-color: var(--primary); }
+    .input::placeholder { color: #6E6167; }
+
+    /* ==================== SHELL ==================== */
+    .shell {
+      height: 100vh;
+      width: 100%;
+      max-width: 1840px;
+      margin: 0 auto;
+      padding: 0 clamp(18px, 2.2vw, 36px);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .topbar {
+      height: clamp(54px, 5.4vh, 66px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .brand-logo { width: 30px; height: 30px; border-radius: 7px; object-fit: contain; }
+    .brand-name { font-size: clamp(14px, 0.9vw, 16px); font-weight: 600; letter-spacing: -0.015em; }
+    .topbar-right { display: flex; align-items: center; gap: 8px; }
+
+    /* ==================== 3-COLUMN WORKSPACE (scales cleanly to 1920x1080) ==================== */
+    .workspace {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(220px, 270px) minmax(300px, 36%) 1fr;
+      gap: clamp(14px, 1.4vw, 22px);
+      padding: clamp(14px, 1.8vh, 22px) 0;
+      align-items: stretch;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* Col 1: Watchlist Sidebar */
+    .sidebar-head {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .sidebar-head span { font-size: 13px; font-weight: 600; }
+    .add-box {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      animation: panelIn 180ms ease-out;
+    }
+    .watchlist-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .watch-item {
+      width: 100%;
+      padding: 10px 11px;
+      border-radius: var(--radius-md);
+      background: transparent;
+      border: 1px solid transparent;
+      text-align: left;
+      transition: background var(--ease), border-color var(--ease);
+    }
+    .watch-item:hover { background: rgba(255, 255, 255, 0.03); }
+    .watch-item.active { background: var(--bg); border-color: var(--border-strong); }
+    .watch-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 3px;
+    }
+    .watch-brand {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--primary);
+    }
+    .watch-flag { font-size: 10.5px; color: var(--muted); }
+    .watch-name {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .watch-meta {
+      margin-top: 3px;
+      font-size: 11.5px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+    }
+    .empty-list {
+      padding: 28px 14px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    /* Col 2: Cutout Plain Gallery Card */
+    .product-card { padding: clamp(14px, 1.4vw, 20px); gap: 14px; justify-content: space-between; }
+    .stage {
+      position: relative;
+      flex: 1;
+      min-height: 220px;
+      border-radius: var(--radius-md);
+      background: radial-gradient(circle at 50% 42%, var(--stage-top) 0%, var(--stage-bottom) 82%);
+      border: 1px solid rgba(255, 255, 255, 0.045);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: 18px;
+    }
+    .cutout-img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      display: block;
+      filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.44));
+      animation: fadeScale 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .stage-nav {
+      position: absolute;
+      inset: auto 12px 12px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+    .stage-arrow {
+      pointer-events: auto;
+      width: 32px;
+      height: 32px;
+      border-radius: 999px;
+      background: rgba(22, 16, 20, 0.78);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      transition: background var(--ease), transform var(--ease);
+    }
+    .stage-arrow:hover { background: var(--surface-elevated); transform: scale(1.06); }
+    .stage-counter {
+      pointer-events: none;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(22, 16, 20, 0.76);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--text);
+    }
+    .product-placeholder {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      text-align: center;
+      color: var(--muted);
+      padding: 20px;
+    }
+    .product-placeholder svg { opacity: 0.4; }
+    .product-placeholder span { font-size: 12.5px; max-width: 220px; }
+
+    .product-title { font-size: clamp(16px, 1.05vw, 19px); font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; }
+    .product-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-top: 5px; }
+    .product-price { color: var(--text); font-weight: 600; }
+
+    .item-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 12px;
+    }
+
+    /* Col 3: Animated Tabbed Panel */
+    .tab-bar {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 0 18px;
+      height: 50px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .tab-btn {
+      position: relative;
+      height: 100%;
+      padding: 0 13px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--muted);
+      transition: color var(--ease);
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--text); font-weight: 600; }
+    .tab-indicator {
+      position: absolute;
+      bottom: -1px;
+      left: 0;
+      height: 2px;
+      border-radius: 999px;
+      background: var(--primary);
+      transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), width 240ms cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+
+    .tab-body {
+      flex: 1;
+      min-height: 0;
+      padding: clamp(16px, 1.5vw, 24px);
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+    }
+    .tab-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      animation: panelIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes panelIn { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes fadeScale { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
+
+    .section-hint { font-size: 12.5px; color: var(--muted); margin-bottom: 14px; }
+
+    /* Sizes Grid */
+    .sizes-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: auto;
+    }
+    .size-tile {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: clamp(13px, 1.2vw, 18px);
+      border-radius: var(--radius-md);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      text-align: left;
+      transition: border-color var(--ease), background var(--ease);
+    }
+    .size-tile:hover { border-color: var(--border-strong); background: #1B1318; }
+    .size-tile.target { border-color: var(--primary); background: rgba(242, 184, 198, 0.065); }
+    .size-tile-top { width: 100%; display: flex; align-items: center; justify-content: space-between; }
+    .size-name { font-size: clamp(18px, 1.3vw, 23px); font-weight: 700; }
+    .target-pill {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--primary);
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(242, 184, 198, 0.14);
+    }
+    .size-status { font-size: 11.5px; font-weight: 500; padding: 3px 9px; border-radius: 999px; }
+    .size-status.in_stock { color: var(--in-stock); background: var(--in-stock-bg); }
+    .size-status.low_on_stock { color: var(--low-stock); background: var(--low-stock-bg); }
+    .size-status.coming_soon,
+    .size-status.back_soon,
+    .size-status.out_of_stock,
+    .size-status.unknown { color: var(--sold-out); background: var(--sold-out-bg); }
+
+    .empty-box {
+      grid-column: 1 / -1;
+      padding: 36px 18px;
+      text-align: center;
+      border-radius: var(--radius-md);
+      border: 1px dashed var(--border);
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    /* PROMINENT NEXT-CHECK BAR (User specifically flagged tiny unreadable text) */
+    .control-bar {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .control-btns { display: flex; align-items: center; gap: 8px; }
+    .countdown-pill {
+      padding: 7px 14px;
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+      letter-spacing: -0.01em;
+    }
+
+    /* Gallery Tab (All tracked items showcase) */
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 12px;
+    }
+    .gallery-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px;
+      text-align: left;
+      transition: border-color var(--ease);
+    }
+    .gallery-card:hover { border-color: var(--primary); }
+    .gallery-thumb {
+      aspect-ratio: 3 / 4;
+      border-radius: 8px;
+      background: radial-gradient(circle at 50% 42%, var(--stage-top) 0%, var(--stage-bottom) 85%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: 8px;
+      margin-bottom: 8px;
+    }
+    .gallery-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .gallery-card strong { display: block; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .gallery-card span { font-size: 11px; color: var(--muted); }
+
+    /* Schedule & Price History Rows */
+    .interval-pills {
+      display: inline-flex;
+      padding: 4px;
+      border-radius: var(--radius-md);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      gap: 4px;
+      margin-bottom: 18px;
+    }
+    .interval-pills button {
+      height: 34px;
+      padding: 0 16px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    .interval-pills button.active { background: var(--surface-elevated); color: var(--primary); }
+
+    .diag-list { border-top: 1px solid var(--border); }
+    .diag-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 2px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .diag-row span:first-child { color: var(--muted); }
+    .diag-row span:last-child { font-weight: 500; }
+
+    .activity-row {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+      padding: 11px 2px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .activity-row:last-child { border-bottom: none; }
+    .activity-time { color: var(--muted); font-family: var(--font-mono); font-size: 11.5px; flex-shrink: 0; }
+    .activity-row.success .activity-msg { color: var(--in-stock); }
+    .activity-row.error .activity-msg { color: var(--error); }
+
+    /* Footer */
+    .footer {
+      height: 38px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .footer-right { display: flex; align-items: center; gap: 12px; font-family: var(--font-mono); font-size: 11px; }
+    .update-link { color: var(--primary); text-decoration: underline; cursor: pointer; font-size: 11.5px; }
+
+    /* ==================== ONBOARDING ==================== */
+    .onboarding-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .onboarding-top-lang { position: fixed; top: 18px; right: 24px; }
+    .onboarding-card {
+      width: 100%;
+      max-width: 620px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px 32px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .step-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .step-item { display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; color: var(--muted); }
+    .step-item .line { height: 3px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); }
+    .step-item.active { color: var(--primary); }
+    .step-item.active .line { background: var(--primary); }
+    .step-item.done .line { background: rgba(242, 184, 198, 0.45); }
+    .onboard-head { display: flex; align-items: center; gap: 14px; }
+    .onboard-logo { width: 46px; height: 46px; border-radius: 12px; }
+    .onboard-title { font-size: 20px; font-weight: 600; }
+    .onboard-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .onboard-body { display: flex; flex-direction: column; gap: 14px; min-height: 150px; animation: panelIn 200ms ease-out; }
+    .field-label { display: block; font-size: 12px; font-weight: 500; color: var(--muted); margin-bottom: 6px; }
+    .field-hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    .field-error { font-size: 12px; color: var(--error); margin-top: 6px; }
+    .onboard-size-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .onboard-size-btn {
+      height: 52px;
+      border-radius: var(--radius-md);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 15px;
+      font-weight: 600;
+    }
+    .onboard-size-btn.selected { border-color: var(--primary); background: rgba(242, 184, 198, 0.12); color: var(--primary); }
+    .onboard-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--border); }
+    .onboard-disclaimer { margin-top: 14px; font-size: 11.5px; color: var(--muted); opacity: 0.72; }
+
+    /* ==================== SETTINGS DRAWER ==================== */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      background: rgba(10, 6, 8, 0.62);
+      display: flex;
+      justify-content: flex-end;
+    }
+    .drawer {
+      width: min(430px, 100%);
+      height: 100%;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      overflow-y: auto;
+      animation: slideDrawer 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes slideDrawer { from { transform: translateX(34px); opacity: 0.65; } to { transform: translateX(0); opacity: 1; } }
+    .drawer-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+    .drawer-head h2 { font-size: 15px; font-weight: 600; }
+    .drawer-sec { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 9px; }
+    .toggle-list { display: flex; flex-direction: column; gap: 8px; }
+    .toggle-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .toggle-copy strong { display: block; font-size: 12.5px; font-weight: 500; }
+    .toggle-copy span { display: block; font-size: 11px; color: var(--muted); }
+    .switch { position: relative; width: 34px; height: 19px; border-radius: 999px; background: #3A2C34; flex-shrink: 0; transition: background var(--ease); }
+    .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 13px; height: 13px; border-radius: 50%; background: #C9BDC2; transition: transform var(--ease), background var(--ease); }
+    .switch.on { background: var(--primary); }
+    .switch.on::after { transform: translateX(15px); background: var(--on-primary); }
+    .btn-row { display: flex; gap: 8px; }
+    .btn-row .btn { flex: 1; }
+
+    /* ==================== RED ALERT ==================== */
+    .red-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: linear-gradient(180deg, var(--critical-top) 0%, var(--critical-bottom) 100%);
+      color: #FFFFFF;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 36px 24px 104px;
+      text-align: center;
+      gap: 18px;
+    }
+    .alert-badge { padding: 6px 15px; border-radius: 999px; background: rgba(255, 255, 255, 0.16); border: 1px solid rgba(255, 255, 255, 0.28); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; }
+    .alert-sizes-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+    .alert-size-chip { min-width: 96px; padding: 12px 24px; border-radius: 14px; background: rgba(255, 255, 255, 0.14); border: 2px solid rgba(255, 255, 255, 0.55); font-size: 46px; font-weight: 700; line-height: 1; }
+    .alert-title { font-size: 24px; font-weight: 600; max-width: 680px; }
+    .alert-meta { font-size: 14px; opacity: 0.9; }
+    .alert-bar { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; padding: 8px; border-radius: 999px; background: rgba(20, 4, 8, 0.44); border: 1px solid rgba(255, 255, 255, 0.22); }
+    .alert-bar .btn { border-radius: 999px; height: 40px; padding: 0 20px; }
+    .alert-bar .btn-white { background: #FFFFFF; color: #8C0D22; font-weight: 700; }
+    .alert-bar .btn-outline-white { border: 1px solid rgba(255, 255, 255, 0.38); color: #FFFFFF; }
+
+    .toast {
+      position: fixed;
+      bottom: 50px;
+      right: 26px;
+      z-index: 50;
+      max-width: 380px;
+      padding: 11px 16px;
+      border-radius: var(--radius-md);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      animation: panelIn 180ms ease-out;
+    }
+
+    @media (max-width: 980px) {
+      html, body { overflow-y: auto; }
+      .shell { height: auto; min-height: 100vh; }
+      .workspace { grid-template-columns: 1fr; }
+      .stage { min-height: 280px; }
+      .sizes-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <img class="brand-logo" src="http://zaraapp.localhost/logo.png" alt="Zara Stock Checker" />
+        <span class="brand-name">Zara Stock Checker</span>
+      </div>
+      <div class="topbar-right">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" data-lang="tr" id="lang-tr">TR</button>
+          <button type="button" data-lang="en" id="lang-en">EN</button>
+        </div>
+        <button type="button" class="icon-btn" id="btn-help" title="Tutorial">?</button>
+        <button type="button" class="icon-btn" id="btn-settings" title="Settings">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- Column 1: Multi-Product / Color Watchlist -->
+      <aside class="card">
+        <div class="sidebar-head">
+          <span id="lbl-watchlist">Watchlist</span>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-toggle-add">+ Add</button>
+        </div>
+        <div class="add-box" id="add-box" hidden>
+          <input type="url" class="input mono" id="add-url-input" placeholder="https://www.zara.com/..." />
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-add-confirm">Add</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-add-cancel">Cancel</button>
+          </div>
+        </div>
+        <div class="watchlist-scroll" id="watchlist-scroll"></div>
+      </aside>
+
+      <!-- Column 2: Plain White-Background Cutout Gallery -->
+      <section class="card product-card">
+        <div class="stage" id="product-stage">
+          <img id="product-img" class="cutout-img" alt="" referrerpolicy="no-referrer" hidden />
+          <div class="product-placeholder" id="product-placeholder">
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M20.38 3.46L16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>
+            <span id="placeholder-text">Only plain white-background photos are loaded and cleaned here.</span>
+          </div>
+          <div class="stage-nav" id="stage-nav" hidden>
+            <button type="button" class="stage-arrow" id="btn-img-prev" aria-label="Previous image">‹</button>
+            <span class="stage-counter tabular" id="stage-counter">1 / 1</span>
+            <button type="button" class="stage-arrow" id="btn-img-next" aria-label="Next image">›</button>
+          </div>
+        </div>
+
+        <div>
+          <h1 class="product-title" id="product-name">No product selected</h1>
+          <div class="product-meta tabular">
+            <span id="product-brand">—</span>
+            <span>·</span>
+            <span class="mono" id="product-ref">—</span>
+            <span>·</span>
+            <span id="product-color">—</span>
+            <span>·</span>
+            <span class="product-price" id="product-price">—</span>
+          </div>
+          <div class="item-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-item-pause">Pause</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-item-snooze">Snooze 30m</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-item-purchased">Purchased</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-link">Copy</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-item-remove">Remove</button>
+            <button type="button" class="icon-btn" id="btn-open-external" style="width:30px;height:30px" title="Open">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Column 3: Animated Tabbed Panel -->
+      <section class="card">
+        <nav class="tab-bar" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="sizes" id="tab-btn-sizes">Sizes</button>
+          <button type="button" class="tab-btn" data-tab="gallery" id="tab-btn-gallery">Gallery</button>
+          <button type="button" class="tab-btn" data-tab="prices" id="tab-btn-prices">Prices</button>
+          <button type="button" class="tab-btn" data-tab="schedule" id="tab-btn-schedule">Schedule</button>
+          <button type="button" class="tab-btn" data-tab="activity" id="tab-btn-activity">Activity</button>
+          <span class="tab-indicator" id="tab-indicator"></span>
+        </nav>
+
+        <div class="tab-body">
+          <!-- Sizes Tab -->
+          <div class="tab-panel" id="panel-sizes">
+            <p class="section-hint" id="sizes-hint">Click any size to mark it as a critical red-alert target</p>
+            <div class="sizes-grid" id="sizes-grid"></div>
+            <div class="control-bar">
+              <div class="control-btns">
+                <button type="button" class="btn btn-primary" id="btn-check-now">Check Now</button>
+                <button type="button" class="btn btn-secondary" id="btn-pause-all">Pause All</button>
+              </div>
+              <div class="countdown-pill tabular" id="next-check-text">—</div>
+            </div>
+          </div>
+
+          <!-- Gallery Tab -->
+          <div class="tab-panel" id="panel-gallery" hidden>
+            <p class="section-hint" id="gallery-hint">All tracked products shown with their cleaned plain photo</p>
+            <div class="gallery-grid" id="gallery-grid"></div>
+          </div>
+
+          <!-- Price History Tab -->
+          <div class="tab-panel" id="panel-prices" hidden>
+            <p class="section-hint" id="prices-hint">Recorded price changes for the selected product</p>
+            <div class="diag-list tabular" id="prices-list"></div>
+          </div>
+
+          <!-- Schedule & Health Tab -->
+          <div class="tab-panel" id="panel-schedule" hidden>
+            <p class="section-hint" id="schedule-hint">Checks run sequentially with ±20% jitter across active products</p>
+            <div class="interval-pills" id="interval-pills">
+              <button type="button" data-sec="30">30s</button>
+              <button type="button" data-sec="45">45s</button>
+              <button type="button" data-sec="60">60s</button>
+              <button type="button" data-sec="90">90s</button>
+              <button type="button" data-sec="120">120s</button>
+            </div>
+            <div class="diag-list tabular">
+              <div class="diag-row"><span id="diag-lbl-last">Last check</span><span id="diag-val-last">—</span></div>
+              <div class="diag-row"><span id="diag-lbl-total">Session checks</span><span id="diag-val-total">0</span></div>
+              <div class="diag-row"><span id="diag-lbl-ok">Successful</span><span id="diag-val-ok">0</span></div>
+              <div class="diag-row"><span id="diag-lbl-err">Errors</span><span id="diag-val-err">0</span></div>
+              <div class="diag-row"><span id="diag-lbl-lat">Last latency</span><span id="diag-val-lat">—</span></div>
+            </div>
+          </div>
+
+          <!-- Activity Tab -->
+          <div class="tab-panel" id="panel-activity" hidden>
+            <div id="activity-list"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span id="footer-disclaimer">Unofficial app · Not affiliated with Zara or Inditex</span>
+      <span class="footer-right tabular">
+        <span class="update-link" id="update-banner" hidden></span>
+        <span id="footer-state">Idle</span>
+        <span>·</span>
+        <span id="engine-text">Direct</span>
+      </span>
+    </footer>
+  </div>
+
+  <!-- ==================== ONBOARDING ==================== -->
+  <div class="onboarding-backdrop" id="onboarding-overlay" hidden>
+    <div class="onboarding-top-lang">
+      <div class="lang-switch">
+        <button type="button" data-lang="tr" id="ob-lang-tr">TR</button>
+        <button type="button" data-lang="en" id="ob-lang-en">EN</button>
+      </div>
+    </div>
+    <div class="onboarding-card">
+      <div class="step-bar">
+        <div class="step-item" id="step-ind-1"><span class="line"></span><span id="step-lbl-1">1. Product Link</span></div>
+        <div class="step-item" id="step-ind-2"><span class="line"></span><span id="step-lbl-2">2. Target Sizes</span></div>
+        <div class="step-item" id="step-ind-3"><span class="line"></span><span id="step-lbl-3">3. Alerts</span></div>
+      </div>
+      <div class="onboard-head">
+        <img class="onboard-logo" src="http://zaraapp.localhost/logo.png" alt="Zara Stock Checker" />
+        <div>
+          <h1 class="onboard-title" id="ob-title">Welcome to Zara Stock Checker</h1>
+          <p class="onboard-sub" id="ob-sub">Track any Zara product and get alerted when your size restocks.</p>
+        </div>
+      </div>
+      <div class="onboard-body" id="ob-step-1">
+        <div>
+          <label class="field-label" for="ob-url-input" id="ob-url-label">Product URL</label>
+          <input type="url" class="input mono" id="ob-url-input" placeholder="https://www.zara.com/..." />
+          <p class="field-hint" id="ob-url-hint">Automatically pulls plain white-background photos, price history, and live sizes.</p>
+          <p class="field-error" id="ob-url-error" hidden></p>
+        </div>
+      </div>
+      <div class="onboard-body" id="ob-step-2" hidden>
+        <p class="field-hint" style="margin-top:0" id="ob-size-hint">Select one or more target sizes for the full-screen red alert.</p>
+        <div class="onboard-size-grid" id="ob-size-grid"></div>
+      </div>
+      <div class="onboard-body" id="ob-step-3" hidden>
+        <div class="toggle-list">
+          <div class="toggle-item" id="ob-tg-sound"><div class="toggle-copy"><strong id="ob-sound-t">Sound alert</strong><span id="ob-sound-d">Play an alert when a target size restocks</span></div><span class="switch" id="ob-sw-sound"></span></div>
+          <div class="toggle-item" id="ob-tg-autopause"><div class="toggle-copy"><strong id="ob-ap-t">Auto-pause after target alert</strong><span id="ob-ap-d">Avoid extra requests after catching stock</span></div><span class="switch" id="ob-sw-ap"></span></div>
+        </div>
+        <div>
+          <label class="field-label" for="ob-ntfy-input" id="ob-ntfy-label">Optional ntfy.sh topic</label>
+          <input type="text" class="input mono" id="ob-ntfy-input" placeholder="example-topic" />
+          <p class="field-error" id="ob-ntfy-error" hidden></p>
+        </div>
+      </div>
+      <div class="onboard-footer">
+        <button type="button" class="btn btn-ghost" id="ob-btn-left">Skip</button>
+        <button type="button" class="btn btn-primary" id="ob-btn-next">Continue</button>
+      </div>
+    </div>
+    <div class="onboard-disclaimer" id="ob-disclaimer">Unofficial app · Not affiliated with Zara or Inditex</div>
+  </div>
+
+  <!-- ==================== SETTINGS DRAWER ==================== -->
+  <div class="drawer-backdrop" id="settings-backdrop" hidden>
+    <aside class="drawer">
+      <div class="drawer-head">
+        <h2 id="st-heading">Settings</h2>
+        <button type="button" class="icon-btn" id="btn-close-settings">✕</button>
+      </div>
+      <div>
+        <div class="drawer-sec" id="st-sec-alerts">Alerts &amp; Behavior</div>
+        <div class="toggle-list">
+          <div class="toggle-item" id="tg-sound"><div class="toggle-copy"><strong id="tg-sound-t">Sound alert</strong><span id="tg-sound-d">Audio cues on restocks</span></div><span class="switch" id="sw-sound"></span></div>
+          <div class="toggle-item" id="tg-continuous"><div class="toggle-copy"><strong id="tg-cont-t">Continuous alarm</strong><span id="tg-cont-d">Repeat until dismissed</span></div><span class="switch" id="sw-continuous"></span></div>
+          <div class="toggle-item" id="tg-pricedrop"><div class="toggle-copy"><strong id="tg-pd-t">Price drop alerts</strong><span id="tg-pd-d">Notify when tracked items get cheaper</span></div><span class="switch" id="sw-pricedrop"></span></div>
+          <div class="toggle-item" id="tg-sleep"><div class="toggle-copy"><strong id="tg-sleep-t">Keep PC awake</strong><span id="tg-sleep-d">Prevent sleep while active</span></div><span class="switch" id="sw-sleep"></span></div>
+          <div class="toggle-item" id="tg-autoopen"><div class="toggle-copy"><strong id="tg-ao-t">Auto-open product page</strong><span id="tg-ao-d">Open browser on target restock</span></div><span class="switch" id="sw-autoopen"></span></div>
+          <div class="toggle-item" id="tg-autopause"><div class="toggle-copy"><strong id="tg-ap-t">Auto-pause after target alert</strong><span id="tg-ap-d">Pause item after catching stock</span></div><span class="switch" id="sw-autopause"></span></div>
+          <div class="toggle-item" id="tg-minimized"><div class="toggle-copy"><strong id="tg-min-t">Start minimized to tray</strong><span id="tg-min-d">Launch quietly in Windows system tray</span></div><span class="switch" id="sw-minimized"></span></div>
+        </div>
+      </div>
+      <div>
+        <div class="drawer-sec" id="st-sec-remote">Remote Notifications &amp; Updates</div>
+        <div style="display:flex; flex-direction:column; gap:9px;">
+          <div><label class="field-label" for="ntfy-input">ntfy.sh topic</label><input type="text" class="input mono" id="ntfy-input" placeholder="example-topic" /></div>
+          <div><label class="field-label" for="webhook-input">Webhook URL</label><input type="url" class="input mono" id="webhook-input" placeholder="https://..." /></div>
+          <div><label class="field-label" for="repo-input" id="lbl-repo">GitHub repo (optional update check)</label><input type="text" class="input mono" id="repo-input" placeholder="owner/repo" /></div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary" id="btn-save-remote">Save</button>
+            <button type="button" class="btn btn-secondary" id="btn-test-remote">Send Test</button>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="drawer-sec" id="st-sec-maint">Maintenance &amp; Tests</div>
+        <div class="btn-row" style="margin-bottom:8px;">
+          <button type="button" class="btn btn-secondary" id="btn-test-target">Test Red Alert</button>
+          <button type="button" class="btn btn-secondary" id="btn-test-other">Test Other Size</button>
+        </div>
+        <button type="button" class="btn btn-secondary" id="btn-clear-cache" style="width:100%;">Clear Cache</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ==================== CRITICAL RED ALERT ==================== -->
+  <div class="red-overlay" id="red-overlay" hidden>
+    <div class="alert-badge" id="alert-badge-text">TARGET SIZE IN STOCK</div>
+    <div class="alert-sizes-row" id="alert-sizes-row"></div>
+    <h1 class="alert-title" id="alert-product-name">—</h1>
+    <p class="alert-meta tabular" id="alert-product-meta">—</p>
+    <div class="alert-bar">
+      <button type="button" class="btn btn-white" id="btn-alert-open">Open Product</button>
+      <button type="button" class="btn btn-outline-white" id="btn-alert-mute">Mute</button>
+      <button type="button" class="btn btn-outline-white" id="btn-alert-dismiss">Dismiss (ESC)</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script>
+    (function () {
+      var STANDARD_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
+      var INDITEX_HOSTS = ['zara.com'];
+      var currentState = null;
+      var lastToastId = 0;
+      var toastTimer = null;
+      var obStep = 1;
+      var obSelectedSizes = ['M'];
+      var obSynced = false;
+      var obDismissed = false;
+      var currentGalleryIdx = 0;
+      var currentImageKey = '';
+
+      var I18N = {
+        en: {
+          disclaimer: 'Unofficial app · Not affiliated with Zara or Inditex',
+          watchlist: 'Watchlist',
+          add: '+ Add',
+          addBtn: 'Add',
+          cancel: 'Cancel',
+          emptyWatchlist: 'No products yet. Click + Add to paste a Zara product URL.',
+          placeholder: 'Plain white-background photos are loaded and cleaned automatically.',
+          noProduct: 'No product selected',
+          pause: 'Pause',
+          resume: 'Resume',
+          pauseAll: 'Pause All',
+          resumeAll: 'Resume All',
+          snooze30: 'Snooze 30m',
+          cancelSnooze: 'End Snooze',
+          purchased: 'Purchased',
+          copy: 'Copy',
+          copied: 'Link copied to clipboard',
+          remove: 'Remove',
+          tabSizes: 'Sizes',
+          tabGallery: 'Gallery',
+          tabPrices: 'Prices',
+          tabSchedule: 'Schedule',
+          tabActivity: 'Activity',
+          sizesHint: 'Click any size to mark it as a critical red-alert target',
+          galleryHint: 'Cleaned plain product photos across your watchlist',
+          pricesHint: 'Recorded price history for the selected product',
+          scheduleHint: 'Sequential checks with ±20% jitter across active products',
+          noPrices: 'No price records yet.',
+          targetBadge: 'Target',
+          emptySizes: 'Add a product URL to inspect live sizes.',
+          checkNow: 'Check Now',
+          nextCheck: 'Next check: {s}s',
+          checkingNow: 'Checking now…',
+          pausedMeta: 'Paused',
+          waitingMeta: 'Idle',
+          purchasedTag: 'Purchased',
+          snoozedTag: 'Snoozed',
+          pausedTag: 'Paused',
+          diagLast: 'Last check',
+          diagTotal: 'Session checks',
+          diagOk: 'Successful',
+          diagErr: 'Errors',
+          diagLat: 'Last latency',
+          engineDirect: 'Direct',
+          engineFallback: 'WebView',
+          status_in_stock: 'In Stock',
+          status_low_on_stock: 'Low Stock',
+          status_coming_soon: 'Coming Soon',
+          status_back_soon: 'Back Soon',
+          status_out_of_stock: 'Sold Out',
+          status_unknown: 'Unknown',
+          step1: '1. Product Link',
+          step2: '2. Target Sizes',
+          step3: '3. Alerts',
+          obTitle: 'Welcome to Zara Stock Checker',
+          obSub: 'Track any Zara product and get alerted when your size restocks.',
+          obUrlLabel: 'Product URL',
+          obUrlHint: 'Automatically pulls plain white-background photos, price history, and live sizes.',
+          obUrlErr: 'Please enter a valid https://www.zara.com/... product URL.',
+          obNtfyErr: 'Topic may only contain letters, digits, - and _.',
+          obSizeHint: 'Select one or more target sizes for the full-screen red alert.',
+          skip: 'Skip',
+          back: 'Back',
+          cont: 'Continue',
+          start: 'Start',
+          stHeading: 'Settings',
+          stAlerts: 'Alerts & Behavior',
+          stRemote: 'Remote Notifications & Updates',
+          stMaint: 'Maintenance & Tests',
+          tgSoundT: 'Sound alert', tgSoundD: 'Audio cues on restocks',
+          tgContT: 'Continuous alarm', tgContD: 'Repeat until dismissed',
+          tgPdT: 'Price drop alerts', tgPdD: 'Notify when tracked items get cheaper',
+          tgSleepT: 'Keep PC awake', tgSleepD: 'Prevent sleep while active',
+          tgAoT: 'Auto-open product page', tgAoD: 'Open browser on target restock',
+          tgApT: 'Auto-pause after target alert', tgApD: 'Pause item after catching stock',
+          tgMinT: 'Start minimized to tray', tgMinD: 'Launch quietly in Windows tray',
+          save: 'Save', sendTest: 'Send Test',
+          testTarget: 'Test Red Alert', testOther: 'Test Other Size',
+          clearCache: 'Clear Cache',
+          alertBadge: 'TARGET SIZE IN STOCK',
+          openProduct: 'Open Product', mute: 'Mute', dismiss: 'Dismiss (ESC)',
+          updateTxt: 'Update {v}'
+        },
+        tr: {
+          disclaimer: 'Resmi değildir · Zara veya Inditex ile bağlantılı değildir',
+          watchlist: 'Takip Listesi',
+          add: '+ Ekle',
+          addBtn: 'Ekle',
+          cancel: 'Vazgeç',
+          emptyWatchlist: 'Henüz ürün yok. + Ekle ile bir Zara ürün linki ekleyin.',
+          placeholder: 'Yalnızca düz beyaz arkaplanlı görseller yüklenir ve temizlenir.',
+          noProduct: 'Ürün seçilmedi',
+          pause: 'Duraklat',
+          resume: 'Devam Et',
+          pauseAll: 'Tümünü Duraklat',
+          resumeAll: 'Tümünü Başlat',
+          snooze30: '30 dk Ertele',
+          cancelSnooze: 'Ertelemeyi Bitir',
+          purchased: 'Satın Aldım',
+          copy: 'Kopyala',
+          copied: 'Ürün linki kopyalandı',
+          remove: 'Kaldır',
+          tabSizes: 'Bedenler',
+          tabGallery: 'Galeri',
+          tabPrices: 'Fiyatlar',
+          tabSchedule: 'Zamanlama',
+          tabActivity: 'Hareketler',
+          sizesHint: 'Kırmızı alarm hedefi yapmak için bedene tıklayın',
+          galleryHint: 'Takip listenizdeki tüm ürünlerin arkaplanı temizlenmiş görselleri',
+          pricesHint: 'Seçili ürün için kaydedilen fiyat geçmişi',
+          scheduleHint: 'Aktif ürünler sırayla ve ±%20 rastgele sapmayla kontrol edilir',
+          noPrices: 'Henüz fiyat kaydı yok.',
+          targetBadge: 'Hedef',
+          emptySizes: 'Canlı bedenleri görmek için bir ürün linki ekleyin.',
+          checkNow: 'Kontrol Et',
+          nextCheck: 'Sonraki kontrol: {s} sn',
+          checkingNow: 'Kontrol ediliyor…',
+          pausedMeta: 'Duraklatıldı',
+          waitingMeta: 'Beklemede',
+          purchasedTag: 'Alındı',
+          snoozedTag: 'Ertelendi',
+          pausedTag: 'Durdu',
+          diagLast: 'Son kontrol',
+          diagTotal: 'Toplam kontrol',
+          diagOk: 'Başarılı',
+          diagErr: 'Hata',
+          diagLat: 'Son yanıt süresi',
+          engineDirect: 'Doğrudan',
+          engineFallback: 'Yedek Tarayıcı',
+          status_in_stock: 'Stokta',
+          status_low_on_stock: 'Az Kaldı',
+          status_coming_soon: 'Çok Yakında',
+          status_back_soon: 'Yakında',
+          status_out_of_stock: 'Tükendi',
+          status_unknown: 'Bilinmiyor',
+          step1: '1. Ürün Linki',
+          step2: '2. Hedef Bedenler',
+          step3: '3. Bildirimler',
+          obTitle: 'Zara Stock Checker’a Hoş Geldiniz',
+          obSub: 'Herhangi bir Zara ürününü takip edin, bedeniniz stoğa girince haberdar olun.',
+          obUrlLabel: 'Ürün bağlantısı',
+          obUrlHint: 'Düz beyaz arkaplanlı görseller, fiyat geçmişi ve canlı bedenler otomatik çekilir.',
+          obUrlErr: 'Lütfen geçerli bir https://www.zara.com/... ürün linki girin.',
+          obNtfyErr: 'Konu adı yalnızca harf, rakam, - ve _ içerebilir.',
+          obSizeHint: 'Tam ekran kırmızı alarm için hedef beden(leri) seçin.',
+          skip: 'Atla',
+          back: 'Geri',
+          cont: 'Devam Et',
+          start: 'Başla',
+          stHeading: 'Ayarlar',
+          stAlerts: 'Uyarılar ve Davranış',
+          stRemote: 'Uzak Bildirimler ve Güncelleme',
+          stMaint: 'Bakım ve Testler',
+          tgSoundT: 'Sesli alarm', tgSoundD: 'Stok geldiğinde sesli uyarı',
+          tgContT: 'Sürekli alarm', tgContD: 'Kapatılana kadar tekrarla',
+          tgPdT: 'Fiyat düşüş bildirimi', tgPdD: 'İzlenen ürün ucuzlayınca uyar',
+          tgSleepT: 'Bilgisayarı uyanık tut', tgSleepD: 'Takip aktifken uyku modunu engelle',
+          tgAoT: 'Sayfayı otomatik aç', tgAoD: 'Hedef beden gelince tarayıcıda aç',
+          tgApT: 'Hedef bulununca duraklat', tgApD: 'Stok yakalanınca kontrolü durdur',
+          tgMinT: 'Küçülterek başlat', tgMinD: 'Windows sistem tepsisinde başlat',
+          save: 'Kaydet', sendTest: 'Test Gönder',
+          testTarget: 'Kırmızı Alarm Testi', testOther: 'Diğer Beden Testi',
+          clearCache: 'Önbelleği Temizle',
+          alertBadge: 'HEDEF BEDEN STOKTA',
+          openProduct: 'Ürüne Git', mute: 'Sustur', dismiss: 'Kapat (ESC)',
+          updateTxt: 'Yeni sürüm: {v}'
+        }
+      };
+
+      function lang() { return (currentState && currentState.language === 'tr') ? 'tr' : 'en'; }
+      function t(k) { return (I18N[lang()] || I18N.en)[k] || I18N.en[k] || k; }
+      function send(cmd) { if (window.ipc && window.ipc.postMessage) window.ipc.postMessage(JSON.stringify(cmd)); }
+      function isValidInditexUrl(raw) {
+        try {
+          var u = new URL(raw.trim());
+          if (u.protocol !== 'https:') return false;
+          var h = u.hostname.toLowerCase().replace(/^www\./, '');
+          return INDITEX_HOSTS.indexOf(h) !== -1;
+        } catch (_) { return false; }
+      }
+      function showToast(msg) {
+        var el = document.getElementById('toast');
+        el.textContent = msg;
+        el.hidden = false;
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { el.hidden = true; }, 3500);
+      }
+
+      /* v2 Color-Bleed Defringe Cutout (visually verified: removes studio gradient + shadow, zero white halo, preserves inner cream/white details) */
+      function removeBackgroundV2(imgEl) {
+        var origW = imgEl.naturalWidth, origH = imgEl.naturalHeight;
+        if (!origW || !origH) return null;
+        var maxDim = 900;
+        var scale = Math.min(1, maxDim / Math.max(origW, origH));
+        var w = Math.max(1, Math.round(origW * scale));
+        var h = Math.max(1, Math.round(origH * scale));
+        var canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        var ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(imgEl, 0, 0, w, h);
+        var imgData = ctx.getImageData(0, 0, w, h);
+        var d = imgData.data;
+
+        var rs = [], gs = [], bs = [];
+        for (var x = 0; x < w; x += 4) {
+          var t1 = (2 * w + x) * 4, t2 = ((h - 3) * w + x) * 4;
+          rs.push(d[t1], d[t2]); gs.push(d[t1 + 1], d[t2 + 1]); bs.push(d[t1 + 2], d[t2 + 2]);
+        }
+        for (var y = 0; y < h; y += 4) {
+          var l1 = (y * w + 2) * 4, l2 = (y * w + (w - 3)) * 4;
+          rs.push(d[l1], d[l2]); gs.push(d[l1 + 1], d[l2 + 1]); bs.push(d[l1 + 2], d[l2 + 2]);
+        }
+        rs.sort(function (a, b) { return a - b; });
+        gs.sort(function (a, b) { return a - b; });
+        bs.sort(function (a, b) { return a - b; });
+        var mid = rs.length >> 1;
+        var bgR = rs[mid], bgG = gs[mid], bgB = bs[mid];
+        var bgLum = (bgR + bgG + bgB) / 3;
+        var bgChroma = Math.max(bgR, bgG, bgB) - Math.min(bgR, bgG, bgB);
+        if (bgLum < 208 || bgChroma > 24) return null; // Not a plain white/neutral studio shot
+
+        function bgDist(r, g, b) {
+          var dr = (r - bgR) * 0.299, dg = (g - bgG) * 0.587, db = (b - bgB) * 0.114;
+          return Math.sqrt(dr * dr + dg * dg + db * db);
+        }
+        function chroma(r, g, b) { return Math.max(r, g, b) - Math.min(r, g, b); }
+
+        var total = w * h;
+        var bgMask = new Uint8Array(total);
+        var queue = new Int32Array(total);
+        var head = 0, tail = 0;
+
+        function seed(sx, sy) {
+          var p = sy * w + sx;
+          if (bgMask[p]) return;
+          var i = p * 4;
+          if (bgDist(d[i], d[i + 1], d[i + 2]) <= 38 && chroma(d[i], d[i + 1], d[i + 2]) <= 22) {
+            bgMask[p] = 1; queue[tail++] = p;
+          }
+        }
+        for (var xx = 0; xx < w; xx++) { seed(xx, 0); seed(xx, h - 1); }
+        for (var yy = 1; yy < h - 1; yy++) { seed(0, yy); seed(w - 1, yy); }
+
+        while (head < tail) {
+          var p = queue[head++];
+          var px = p % w, py = (p - px) / w;
+          var nbs = [
+            px > 0 ? p - 1 : -1,
+            px + 1 < w ? p + 1 : -1,
+            py > 0 ? p - w : -1,
+            py + 1 < h ? p + w : -1
+          ];
+          for (var k = 0; k < 4; k++) {
+            var np = nbs[k];
+            if (np < 0 || bgMask[np]) continue;
+            var ni = np * 4;
+            var r = d[ni], g = d[ni + 1], b = d[ni + 2];
+            var lum = (r + g + b) / 3;
+            if ((bgDist(r, g, b) <= 38 || lum >= 220) && chroma(r, g, b) <= 22) {
+              bgMask[np] = 1; queue[tail++] = np;
+            }
+          }
+        }
+
+        // Contact-shadow growth: neutral light-gray pixels within 12px of the cleared background
+        var gq = new Int32Array(total), gd = new Uint8Array(total), gh = 0, gt = 0;
+        for (var gp = 0; gp < total; gp++) { if (bgMask[gp]) { gq[gt++] = gp; } }
+        while (gh < gt) {
+          var cp = gq[gh++];
+          var cdp = gd[cp];
+          if (cdp >= 12) continue;
+          var cx = cp % w, cy = (cp - cx) / w;
+          var cn = [cx > 0 ? cp - 1 : -1, cx + 1 < w ? cp + 1 : -1, cy > 0 ? cp - w : -1, cy + 1 < h ? cp + w : -1];
+          for (var gk = 0; gk < 4; gk++) {
+            var gn = cn[gk];
+            if (gn < 0 || bgMask[gn]) continue;
+            var gi = gn * 4;
+            var gr = d[gi], gg = d[gi + 1], gb = d[gi + 2];
+            if (chroma(gr, gg, gb) <= 14 && (gr + gg + gb) / 3 >= bgLum - 80) {
+              bgMask[gn] = 1; gd[gn] = cdp + 1; gq[gt++] = gn;
+            }
+          }
+        }
+
+        // 2-px rim mask
+        var rim = new Uint8Array(total);
+        for (var y2 = 0; y2 < h; y2++) {
+          for (var x2 = 0; x2 < w; x2++) {
+            var idx = y2 * w + x2;
+            if (bgMask[idx]) continue;
+            var foundBg = false;
+            for (var ny = Math.max(0, y2 - 2); ny <= Math.min(h - 1, y2 + 2) && !foundBg; ny++) {
+              for (var nx = Math.max(0, x2 - 2); nx <= Math.min(w - 1, x2 + 2); nx++) {
+                if (bgMask[ny * w + nx]) { foundBg = true; break; }
+              }
+            }
+            if (foundBg) rim[idx] = 1;
+          }
+        }
+
+        var out = new Uint8ClampedArray(d);
+        for (var y3 = 0; y3 < h; y3++) {
+          for (var x3 = 0; x3 < w; x3++) {
+            var p3 = y3 * w + x3;
+            var o3 = p3 * 4;
+            if (bgMask[p3]) { out[o3 + 3] = 0; continue; }
+            if (rim[p3]) {
+              var touch1 = false;
+              for (var ty = Math.max(0, y3 - 1); ty <= Math.min(h - 1, y3 + 1) && !touch1; ty++) {
+                for (var tx = Math.max(0, x3 - 1); tx <= Math.min(w - 1, x3 + 1); tx++) {
+                  if (bgMask[ty * w + tx]) { touch1 = true; break; }
+                }
+              }
+              var br = d[o3], bgc = d[o3 + 1], bb = d[o3 + 2];
+              var foundInt = false;
+              for (var rad = 1; rad <= 3 && !foundInt; rad++) {
+                for (var iy = Math.max(0, y3 - rad); iy <= Math.min(h - 1, y3 + rad) && !foundInt; iy++) {
+                  for (var ix = Math.max(0, x3 - rad); ix <= Math.min(w - 1, x3 + rad); ix++) {
+                    var ip = iy * w + ix;
+                    if (!bgMask[ip] && !rim[ip]) {
+                      var ii = ip * 4;
+                      br = d[ii]; bgc = d[ii + 1]; bb = d[ii + 2];
+                      foundInt = true; break;
+                    }
+                  }
+                }
+              }
+              if (touch1) {
+                var dv = bgDist(d[o3], d[o3 + 1], d[o3 + 2]);
+                var alpha = Math.max(0, Math.min(1, (dv - 28) / 36));
+                if (alpha < 0.08) { out[o3 + 3] = 0; }
+                else { out[o3] = br; out[o3 + 1] = bgc; out[o3 + 2] = bb; out[o3 + 3] = Math.round(alpha * 255); }
+              } else {
+                out[o3] = br; out[o3 + 1] = bgc; out[o3 + 2] = bb;
+              }
+            }
+          }
+        }
+
+        imgData.data.set(out);
+        ctx.putImageData(imgData, 0, 0);
+
+        var minX = w, minY = h, maxX = -1, maxY = -1;
+        for (var cy = 0; cy < h; cy++) {
+          for (var cx = 0; cx < w; cx++) {
+            if (out[(cy * w + cx) * 4 + 3] > 24) {
+              if (cx < minX) minX = cx; if (cy < minY) minY = cy;
+              if (cx > maxX) maxX = cx; if (cy > maxY) maxY = cy;
+            }
+          }
+        }
+        if (maxX <= minX || maxY <= minY) return canvas.toDataURL('image/png');
+        var tw = maxX - minX + 1, th = maxY - minY + 1;
+        var outC = document.createElement('canvas');
+        outC.width = tw; outC.height = th;
+        outC.getContext('2d').drawImage(canvas, minX, minY, tw, th, 0, 0, tw, th);
+        return outC.toDataURL('image/png');
+      }
+
+      var galleries = {}; // "id:seq" -> { ready, urls: [cutout dataUrls], raw }
+
+      function loadOneImage(src, cb) {
+        var im = new Image();
+        im.crossOrigin = 'anonymous';
+        im.onload = function () { cb(im); };
+        im.onerror = function () { cb(null); };
+        im.src = src;
+      }
+
+      /* Loads every image of an item once; keeps only plain studio shots that cut out cleanly
+         (close-up/detail crops without a light background are skipped). */
+      function prepareGallery(itemId, seq, count) {
+        var key = itemId + ':' + seq;
+        if (galleries[key]) return;
+        var g = { ready: false, urls: [], raw: null };
+        galleries[key] = g;
+        var i = 0;
+        (function next() {
+          if (i >= count) {
+            g.ready = true;
+            if (currentState) { currentImageKey = ''; renderStageImage(currentState); renderGalleryTab(currentState); }
+            return;
+          }
+          var idx = i++;
+          loadOneImage('http://zaraapp.localhost/product-image?id=' + encodeURIComponent(itemId) + '&idx=' + idx + '&v=' + seq, function (im) {
+            if (im) {
+              if (!g.raw) g.raw = im.src;
+              var cleaned = null;
+              try { cleaned = removeBackgroundV2(im); } catch (_) {}
+              if (cleaned) g.urls.push(cleaned);
+            }
+            if (g.urls.length === 1 && currentState) { currentImageKey = ''; renderStageImage(currentState); }
+            next();
+          });
+        })();
+      }
+
+      function activeGallery(state) {
+        var seq = state.image_proxy_seq || 0;
+        if (!state.active_item_id || !seq) return null;
+        return galleries[state.active_item_id + ':' + seq] || null;
+      }
+
+      function renderStageImage(state) {
+        var imgEl = document.getElementById('product-img');
+        var placeholder = document.getElementById('product-placeholder');
+        var nav = document.getElementById('stage-nav');
+        var count = state.image_count || 0;
+        var seq = state.image_proxy_seq || 0;
+        var itemId = state.active_item_id || '';
+
+        if (!itemId || !seq || count === 0) {
+          imgEl.hidden = true; placeholder.hidden = false; nav.hidden = true;
+          return;
+        }
+        prepareGallery(itemId, seq, count);
+        var g = galleries[itemId + ':' + seq];
+        var list = g && g.urls.length ? g.urls : (g && g.ready && g.raw ? [g.raw] : []);
+        if (!list.length) {
+          imgEl.hidden = true; placeholder.hidden = false; nav.hidden = true;
+          return;
+        }
+        if (currentGalleryIdx >= list.length) currentGalleryIdx = 0;
+        nav.hidden = (list.length <= 1);
+        document.getElementById('stage-counter').textContent = (currentGalleryIdx + 1) + ' / ' + list.length;
+        var key = itemId + ':' + seq + ':' + currentGalleryIdx + ':' + list.length;
+        if (key === currentImageKey && !imgEl.hidden) return;
+        currentImageKey = key;
+        imgEl.src = list[currentGalleryIdx];
+        imgEl.hidden = false;
+        placeholder.hidden = true;
+      }
+
+      function stepGallery(delta) {
+        if (!currentState) return;
+        var g = activeGallery(currentState);
+        var n = g && g.urls.length ? g.urls.length : 0;
+        if (n <= 1) return;
+        currentGalleryIdx = (currentGalleryIdx + delta + n) % n;
+        currentImageKey = '';
+        renderStageImage(currentState);
+      }
+
+      function renderGalleryTab(state) {
+        var gg = document.getElementById('gallery-grid');
+        gg.innerHTML = '';
+        (state.watchlist || []).forEach(function (item) {
+          var gc = document.createElement('button');
+          gc.type = 'button';
+          gc.className = 'gallery-card';
+          gc.addEventListener('click', function () {
+            currentGalleryIdx = 0; currentImageKey = '';
+            send({ cmd: 'select_product', id: item.id });
+            switchTab('sizes');
+          });
+          var th = document.createElement('div');
+          th.className = 'gallery-thumb';
+          if (item.image_proxy_seq && item.image_count) {
+            prepareGallery(item.id, item.image_proxy_seq, item.image_count);
+            var gl = galleries[item.id + ':' + item.image_proxy_seq];
+            if (gl && gl.urls.length) {
+              var im = document.createElement('img');
+              im.src = gl.urls[0];
+              th.appendChild(im);
+            }
+          }
+          var stg = document.createElement('strong'); stg.textContent = item.name;
+          var sp = document.createElement('span'); sp.textContent = item.brand + ' · ' + (item.price_formatted || '—');
+          gc.appendChild(th); gc.appendChild(stg); gc.appendChild(sp);
+          gg.appendChild(gc);
+        });
+      }
+
+      function moveTabIndicator() {
+        var activeBtn = document.querySelector('.tab-btn.active');
+        var ind = document.getElementById('tab-indicator');
+        if (!activeBtn || !ind) return;
+        ind.style.width = activeBtn.offsetWidth + 'px';
+        ind.style.transform = 'translateX(' + activeBtn.offsetLeft + 'px)';
+      }
+
+      function switchTab(name) {
+        ['sizes', 'gallery', 'prices', 'schedule', 'activity'].forEach(function (k) {
+          document.getElementById('tab-btn-' + k).classList.toggle('active', k === name);
+          var p = document.getElementById('panel-' + k);
+          if (k === name) {
+            p.hidden = false;
+            p.style.animation = 'none';
+            void p.offsetWidth;
+            p.style.animation = '';
+          } else {
+            p.hidden = true;
+          }
+        });
+        moveTabIndicator();
+      }
+
+      function applyStaticText() {
+        document.documentElement.lang = lang();
+        document.getElementById('footer-disclaimer').textContent = t('disclaimer');
+        document.getElementById('ob-disclaimer').textContent = t('disclaimer');
+        document.getElementById('lbl-watchlist').textContent = t('watchlist');
+        document.getElementById('btn-toggle-add').textContent = t('add');
+        document.getElementById('btn-add-confirm').textContent = t('addBtn');
+        document.getElementById('btn-add-cancel').textContent = t('cancel');
+        document.getElementById('placeholder-text').textContent = t('placeholder');
+        document.getElementById('btn-copy-link').textContent = t('copy');
+        document.getElementById('btn-item-remove').textContent = t('remove');
+        document.getElementById('btn-item-purchased').textContent = t('purchased');
+
+        document.getElementById('tab-btn-sizes').textContent = t('tabSizes');
+        document.getElementById('tab-btn-gallery').textContent = t('tabGallery');
+        document.getElementById('tab-btn-prices').textContent = t('tabPrices');
+        document.getElementById('tab-btn-schedule').textContent = t('tabSchedule');
+        document.getElementById('tab-btn-activity').textContent = t('tabActivity');
+        document.getElementById('sizes-hint').textContent = t('sizesHint');
+        document.getElementById('gallery-hint').textContent = t('galleryHint');
+        document.getElementById('prices-hint').textContent = t('pricesHint');
+        document.getElementById('schedule-hint').textContent = t('scheduleHint');
+        document.getElementById('btn-check-now').textContent = t('checkNow');
+        document.getElementById('diag-lbl-last').textContent = t('diagLast');
+        document.getElementById('diag-lbl-total').textContent = t('diagTotal');
+        document.getElementById('diag-lbl-ok').textContent = t('diagOk');
+        document.getElementById('diag-lbl-err').textContent = t('diagErr');
+        document.getElementById('diag-lbl-lat').textContent = t('diagLat');
+
+        document.getElementById('step-lbl-1').textContent = t('step1');
+        document.getElementById('step-lbl-2').textContent = t('step2');
+        document.getElementById('step-lbl-3').textContent = t('step3');
+        document.getElementById('ob-title').textContent = t('obTitle');
+        document.getElementById('ob-sub').textContent = t('obSub');
+        document.getElementById('ob-url-label').textContent = t('obUrlLabel');
+        document.getElementById('ob-url-hint').textContent = t('obUrlHint');
+        document.getElementById('ob-size-hint').textContent = t('obSizeHint');
+
+        document.getElementById('st-heading').textContent = t('stHeading');
+        document.getElementById('st-sec-alerts').textContent = t('stAlerts');
+        document.getElementById('st-sec-remote').textContent = t('stRemote');
+        document.getElementById('st-sec-maint').textContent = t('stMaint');
+        document.getElementById('tg-sound-t').textContent = t('tgSoundT'); document.getElementById('tg-sound-d').textContent = t('tgSoundD');
+        document.getElementById('tg-cont-t').textContent = t('tgContT'); document.getElementById('tg-cont-d').textContent = t('tgContD');
+        document.getElementById('tg-pd-t').textContent = t('tgPdT'); document.getElementById('tg-pd-d').textContent = t('tgPdD');
+        document.getElementById('tg-sleep-t').textContent = t('tgSleepT'); document.getElementById('tg-sleep-d').textContent = t('tgSleepD');
+        document.getElementById('tg-ao-t').textContent = t('tgAoT'); document.getElementById('tg-ao-d').textContent = t('tgAoD');
+        document.getElementById('tg-ap-t').textContent = t('tgApT'); document.getElementById('tg-ap-d').textContent = t('tgApD');
+        document.getElementById('tg-min-t').textContent = t('tgMinT'); document.getElementById('tg-min-d').textContent = t('tgMinD');
+        document.getElementById('btn-save-remote').textContent = t('save');
+        document.getElementById('btn-test-remote').textContent = t('sendTest');
+        document.getElementById('btn-test-target').textContent = t('testTarget');
+        document.getElementById('btn-test-other').textContent = t('testOther');
+        document.getElementById('btn-clear-cache').textContent = t('clearCache');
+
+        document.getElementById('alert-badge-text').textContent = t('alertBadge');
+        document.getElementById('btn-alert-open').textContent = t('openProduct');
+        document.getElementById('btn-alert-mute').textContent = t('mute');
+        document.getElementById('btn-alert-dismiss').textContent = t('dismiss');
+
+        var isTr = lang() === 'tr';
+        ['lang-tr', 'ob-lang-tr'].forEach(function (id) { document.getElementById(id).classList.toggle('active', isTr); });
+        ['lang-en', 'ob-lang-en'].forEach(function (id) { document.getElementById(id).classList.toggle('active', !isTr); });
+        updateObStepUI();
+        moveTabIndicator();
+      }
+
+      function updateObStepUI() {
+        for (var i = 1; i <= 3; i++) {
+          document.getElementById('ob-step-' + i).hidden = (obStep !== i);
+          var ind = document.getElementById('step-ind-' + i);
+          ind.classList.toggle('active', obStep === i);
+          ind.classList.toggle('done', i < obStep);
+        }
+        document.getElementById('ob-btn-left').textContent = (obStep === 1) ? t('skip') : t('back');
+        document.getElementById('ob-btn-next').textContent = (obStep === 3) ? t('start') : t('cont');
+        var grid = document.getElementById('ob-size-grid');
+        grid.innerHTML = '';
+        STANDARD_SIZES.forEach(function (sz) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'onboard-size-btn' + (obSelectedSizes.indexOf(sz) !== -1 ? ' selected' : '');
+          b.textContent = sz;
+          b.addEventListener('click', function () {
+            var idx = obSelectedSizes.indexOf(sz);
+            if (idx === -1) obSelectedSizes.push(sz); else obSelectedSizes.splice(idx, 1);
+            updateObStepUI();
+          });
+          grid.appendChild(b);
+        });
+      }
+
+      function renderState(state) {
+        currentState = state;
+        if (!obSynced && Array.isArray(state.target_sizes)) {
+          obSelectedSizes = state.target_sizes.slice();
+          obSynced = true;
+        }
+        applyStaticText();
+
+        // Watchlist
+        var wl = state.watchlist || [];
+        var wlBox = document.getElementById('watchlist-scroll');
+        wlBox.innerHTML = '';
+        if (wl.length === 0) {
+          var emp = document.createElement('div');
+          emp.className = 'empty-list';
+          emp.textContent = t('emptyWatchlist');
+          wlBox.appendChild(emp);
+        } else {
+          wl.forEach(function (item) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'watch-item' + (item.id === state.active_item_id ? ' active' : '');
+            b.addEventListener('click', function () {
+              currentGalleryIdx = 0;
+              currentImageKey = '';
+              send({ cmd: 'select_product', id: item.id });
+            });
+            var top = document.createElement('div');
+            top.className = 'watch-item-top';
+            var br = document.createElement('span');
+            br.className = 'watch-brand';
+            br.textContent = item.brand;
+            top.appendChild(br);
+            if (item.purchased || item.paused || item.snoozed_remaining_secs) {
+              var fl = document.createElement('span');
+              fl.className = 'watch-flag';
+              fl.textContent = item.purchased ? t('purchasedTag') : (item.snoozed_remaining_secs ? t('snoozedTag') : t('pausedTag'));
+              top.appendChild(fl);
+            }
+            var nm = document.createElement('div');
+            nm.className = 'watch-name';
+            nm.textContent = item.name;
+            var mt = document.createElement('div');
+            mt.className = 'watch-meta tabular';
+            var c1 = document.createElement('span'); c1.textContent = item.color_name || '—';
+            var c2 = document.createElement('span'); c2.textContent = item.price_formatted || '—';
+            mt.appendChild(c1); mt.appendChild(c2);
+            b.appendChild(top); b.appendChild(nm); b.appendChild(mt);
+            wlBox.appendChild(b);
+          });
+        }
+
+        // Active product header
+        document.getElementById('product-name').textContent = state.product_name || t('noProduct');
+        document.getElementById('product-brand').textContent = state.product_brand || '—';
+        document.getElementById('product-ref').textContent = state.product_reference || '—';
+        document.getElementById('product-color').textContent = state.product_color || '—';
+        document.getElementById('product-price').textContent = state.product_price || '—';
+
+        var activeObj = wl.find(function (x) { return x.id === state.active_item_id; });
+        var hasActive = !!activeObj;
+        document.getElementById('btn-item-pause').disabled = !hasActive;
+        document.getElementById('btn-item-snooze').disabled = !hasActive;
+        document.getElementById('btn-item-purchased').disabled = !hasActive;
+        document.getElementById('btn-copy-link').disabled = !hasActive;
+        document.getElementById('btn-item-remove').disabled = !hasActive;
+        document.getElementById('btn-open-external').disabled = !hasActive;
+        if (activeObj) {
+          document.getElementById('btn-item-pause').textContent = activeObj.paused ? t('resume') : t('pause');
+          document.getElementById('btn-item-snooze').textContent = activeObj.snoozed_remaining_secs
+            ? t('cancelSnooze') + ' (' + Math.ceil(activeObj.snoozed_remaining_secs / 60) + 'm)'
+            : t('snooze30');
+        }
+
+        renderStageImage(state);
+
+        // Sizes tab
+        var targets = (state.target_sizes || []).map(function (x) { return x.toUpperCase(); });
+        var sg = document.getElementById('sizes-grid');
+        sg.innerHTML = '';
+        if (!state.sizes || state.sizes.length === 0) {
+          var es = document.createElement('div');
+          es.className = 'empty-box';
+          es.textContent = hasActive ? t('checkingNow') : t('emptySizes');
+          sg.appendChild(es);
+        } else {
+          state.sizes.forEach(function (sz) {
+            var isT = targets.indexOf(sz.name.trim().toUpperCase()) !== -1;
+            var tile = document.createElement('button');
+            tile.type = 'button';
+            tile.className = 'size-tile' + (isT ? ' target' : '');
+            tile.addEventListener('click', function () { send({ cmd: 'toggle_target_size', size: sz.name }); });
+            var top = document.createElement('div');
+            top.className = 'size-tile-top';
+            var nm = document.createElement('span'); nm.className = 'size-name'; nm.textContent = sz.name;
+            top.appendChild(nm);
+            if (isT) {
+              var badge = document.createElement('span'); badge.className = 'target-pill'; badge.textContent = t('targetBadge');
+              top.appendChild(badge);
+            }
+            var sk = sz.status_key || 'unknown';
+            var st = document.createElement('span'); st.className = 'size-status ' + sk; st.textContent = t('status_' + sk);
+            tile.appendChild(top); tile.appendChild(st);
+            sg.appendChild(tile);
+          });
+        }
+
+        // Prominent next-check countdown
+        document.getElementById('btn-check-now').disabled = wl.length === 0 || state.is_checking;
+        document.getElementById('btn-pause-all').disabled = wl.length === 0;
+        document.getElementById('btn-pause-all').textContent = state.global_paused ? t('resumeAll') : t('pauseAll');
+        var nextStr = t('waitingMeta');
+        if (wl.length > 0) {
+          if (state.is_checking) nextStr = t('checkingNow');
+          else if (state.global_paused) nextStr = t('pausedMeta');
+          else if (typeof state.next_check_in_secs === 'number') nextStr = t('nextCheck').replace('{s}', state.next_check_in_secs);
+        }
+        document.getElementById('next-check-text').textContent = nextStr;
+
+        renderGalleryTab(state);
+
+        // Price History tab
+        var pl = document.getElementById('prices-list');
+        pl.innerHTML = '';
+        var hist = (activeObj && activeObj.price_history) ? activeObj.price_history.slice().reverse() : [];
+        if (hist.length === 0) {
+          var np = document.createElement('div'); np.className = 'empty-box'; np.textContent = t('noPrices');
+          pl.appendChild(np);
+        } else {
+          hist.forEach(function (pt) {
+            var row = document.createElement('div');
+            row.className = 'diag-row';
+            var dt = new Date(pt.timestamp_epoch * 1000).toLocaleString(lang() === 'tr' ? 'tr-TR' : 'en-US');
+            var a = document.createElement('span'); a.textContent = dt;
+            var b = document.createElement('span'); b.textContent = pt.formatted;
+            row.appendChild(a); row.appendChild(b);
+            pl.appendChild(row);
+          });
+        }
+
+        // Schedule & Diagnostics
+        document.querySelectorAll('#interval-pills button').forEach(function (b) {
+          b.classList.toggle('active', parseInt(b.getAttribute('data-sec'), 10) === state.base_interval_secs);
+        });
+        document.getElementById('diag-val-last').textContent = state.last_check_time || '—';
+        document.getElementById('diag-val-total').textContent = String(state.checks_total || 0);
+        document.getElementById('diag-val-ok').textContent = String(state.checks_ok || 0);
+        document.getElementById('diag-val-err').textContent = String(state.checks_failed || 0);
+        document.getElementById('diag-val-lat').textContent = (typeof state.last_latency_ms === 'number') ? (state.last_latency_ms + ' ms') : '—';
+
+        // Activity
+        var al = document.getElementById('activity-list');
+        al.innerHTML = '';
+        (state.logs || []).forEach(function (entry) {
+          var row = document.createElement('div');
+          row.className = 'activity-row ' + (entry.level || 'info');
+          var tm = document.createElement('span'); tm.className = 'activity-time'; tm.textContent = entry.time;
+          var mg = document.createElement('span'); mg.className = 'activity-msg'; mg.textContent = entry.message;
+          row.appendChild(tm); row.appendChild(mg);
+          al.appendChild(row);
+        });
+
+        // Footer
+        document.getElementById('footer-state').textContent = state.status_label || t('waitingMeta');
+        document.getElementById('engine-text').textContent = state.engine_key === 'fallback' ? t('engineFallback') : t('engineDirect');
+        var upd = document.getElementById('update-banner');
+        if (state.update_available_tag) {
+          upd.hidden = false;
+          upd.textContent = t('updateTxt').replace('{v}', state.update_available_tag);
+        } else {
+          upd.hidden = true;
+        }
+
+        // Toggles
+        document.getElementById('sw-sound').classList.toggle('on', !state.sound_muted);
+        document.getElementById('ob-sw-sound').classList.toggle('on', !state.sound_muted);
+        document.getElementById('sw-continuous').classList.toggle('on', !!state.continuous_alarm);
+        document.getElementById('sw-pricedrop').classList.toggle('on', !!state.notify_price_drop);
+        document.getElementById('sw-sleep').classList.toggle('on', !!state.prevent_sleep);
+        document.getElementById('sw-autoopen').classList.toggle('on', !!state.auto_open_on_target);
+        document.getElementById('sw-autopause').classList.toggle('on', !!state.auto_pause_on_target);
+        document.getElementById('ob-sw-ap').classList.toggle('on', !!state.auto_pause_on_target);
+        document.getElementById('sw-minimized').classList.toggle('on', !!state.start_minimized);
+
+        var ni = document.getElementById('ntfy-input');
+        if (document.activeElement !== ni) ni.value = state.ntfy_topic || '';
+        var wi = document.getElementById('webhook-input');
+        if (document.activeElement !== wi) wi.value = state.webhook_url || '';
+        var ri = document.getElementById('repo-input');
+        if (document.activeElement !== ri) ri.value = state.github_repo || '';
+
+        document.getElementById('onboarding-overlay').hidden = (state.onboarding_completed || obDismissed);
+
+        var redEl = document.getElementById('red-overlay');
+        redEl.hidden = !state.red_alert_active;
+        if (state.red_alert_active) {
+          var row = document.getElementById('alert-sizes-row');
+          row.innerHTML = '';
+          (state.alert_sizes || []).forEach(function (sz) {
+            var ch = document.createElement('span'); ch.className = 'alert-size-chip'; ch.textContent = sz;
+            row.appendChild(ch);
+          });
+          document.getElementById('alert-product-name').textContent = state.alert_product_name || '—';
+          document.getElementById('alert-product-meta').textContent = state.alert_product_meta || '';
+          document.getElementById('btn-alert-mute').hidden = !state.alarm_ringing;
+        }
+
+        if (state.toast && state.toast.id !== lastToastId) {
+          lastToastId = state.toast.id;
+          showToast(state.toast.message);
+        }
+      }
+
+      // Tabs
+      document.querySelectorAll('.tab-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () { switchTab(btn.getAttribute('data-tab')); });
+      });
+      window.addEventListener('resize', moveTabIndicator);
+
+      // Gallery arrow buttons
+      document.getElementById('btn-img-prev').addEventListener('click', function () { stepGallery(-1); });
+      document.getElementById('btn-img-next').addEventListener('click', function () { stepGallery(1); });
+
+      // Add product box
+      document.getElementById('btn-toggle-add').addEventListener('click', function () {
+        var box = document.getElementById('add-box');
+        box.hidden = !box.hidden;
+        if (!box.hidden) document.getElementById('add-url-input').focus();
+      });
+      document.getElementById('btn-add-cancel').addEventListener('click', function () {
+        document.getElementById('add-box').hidden = true;
+      });
+      document.getElementById('btn-add-confirm').addEventListener('click', function () {
+        var val = document.getElementById('add-url-input').value.trim();
+        send({ cmd: 'add_product', url: val });
+        if (isValidInditexUrl(val)) {
+          document.getElementById('add-url-input').value = '';
+          document.getElementById('add-box').hidden = true;
+          currentGalleryIdx = 0; currentImageKey = '';
+        }
+      });
+
+      // Item actions
+      document.getElementById('btn-item-pause').addEventListener('click', function () {
+        if (currentState && currentState.active_item_id) send({ cmd: 'toggle_item_pause', id: currentState.active_item_id });
+      });
+      document.getElementById('btn-item-snooze').addEventListener('click', function () {
+        if (!currentState || !currentState.active_item_id) return;
+        var active = (currentState.watchlist || []).find(function (x) { return x.id === currentState.active_item_id; });
+        if (active && active.snoozed_remaining_secs) send({ cmd: 'cancel_item_snooze', id: active.id });
+        else send({ cmd: 'snooze_item', id: currentState.active_item_id, minutes: 30 });
+      });
+      document.getElementById('btn-item-purchased').addEventListener('click', function () {
+        if (currentState && currentState.active_item_id) send({ cmd: 'mark_purchased', id: currentState.active_item_id });
+      });
+      document.getElementById('btn-item-remove').addEventListener('click', function () {
+        if (currentState && currentState.active_item_id) {
+          currentGalleryIdx = 0; currentImageKey = '';
+          send({ cmd: 'remove_product', id: currentState.active_item_id });
+        }
+      });
+      document.getElementById('btn-copy-link').addEventListener('click', function () {
+        if (currentState && currentState.product_url && navigator.clipboard) {
+          navigator.clipboard.writeText(currentState.product_url).then(function () { showToast(t('copied')); });
+        }
+      });
+      document.getElementById('btn-open-external').addEventListener('click', function () { send({ cmd: 'open_product' }); });
+
+      // Global controls
+      document.getElementById('btn-check-now').addEventListener('click', function () { send({ cmd: 'check_now' }); });
+      document.getElementById('btn-pause-all').addEventListener('click', function () { send({ cmd: 'toggle_pause' }); });
+      document.querySelectorAll('#interval-pills button').forEach(function (btn) {
+        btn.addEventListener('click', function () { send({ cmd: 'set_interval', seconds: parseInt(btn.getAttribute('data-sec'), 10) }); });
+      });
+
+      // Language, Help, Settings
+      document.querySelectorAll('[data-lang]').forEach(function (btn) {
+        btn.addEventListener('click', function () { send({ cmd: 'set_language', language: btn.getAttribute('data-lang') }); });
+      });
+      document.getElementById('btn-help').addEventListener('click', function () {
+        obStep = 1; obDismissed = false;
+        obSelectedSizes = (currentState && currentState.target_sizes) ? currentState.target_sizes.slice() : ['M'];
+        send({ cmd: 'reset_onboarding' });
+      });
+      document.getElementById('btn-settings').addEventListener('click', function () { document.getElementById('settings-backdrop').hidden = false; });
+      document.getElementById('btn-close-settings').addEventListener('click', function () { document.getElementById('settings-backdrop').hidden = true; });
+      document.getElementById('settings-backdrop').addEventListener('click', function (e) { if (e.target === this) this.hidden = true; });
+
+      // Toggles
+      document.getElementById('tg-sound').addEventListener('click', function () { send({ cmd: 'toggle_sound' }); });
+      document.getElementById('ob-tg-sound').addEventListener('click', function () { send({ cmd: 'toggle_sound' }); });
+      document.getElementById('tg-continuous').addEventListener('click', function () { send({ cmd: 'toggle_continuous_alarm' }); });
+      document.getElementById('tg-pricedrop').addEventListener('click', function () { send({ cmd: 'toggle_notify_price_drop' }); });
+      document.getElementById('tg-sleep').addEventListener('click', function () { send({ cmd: 'toggle_prevent_sleep' }); });
+      document.getElementById('tg-autoopen').addEventListener('click', function () { send({ cmd: 'toggle_auto_open_on_target' }); });
+      document.getElementById('tg-autopause').addEventListener('click', function () { send({ cmd: 'toggle_auto_pause_on_target' }); });
+      document.getElementById('ob-tg-autopause').addEventListener('click', function () { send({ cmd: 'toggle_auto_pause_on_target' }); });
+      document.getElementById('tg-minimized').addEventListener('click', function () { send({ cmd: 'toggle_start_minimized' }); });
+
+      // Remote / Maintenance
+      document.getElementById('btn-save-remote').addEventListener('click', function () {
+        send({
+          cmd: 'save_remote_notify',
+          ntfy_topic: document.getElementById('ntfy-input').value.trim(),
+          webhook_url: document.getElementById('webhook-input').value.trim(),
+          github_repo: document.getElementById('repo-input').value.trim()
+        });
+      });
+      document.getElementById('btn-test-remote').addEventListener('click', function () { send({ cmd: 'test_remote_notify' }); });
+      document.getElementById('btn-test-target').addEventListener('click', function () {
+        document.getElementById('settings-backdrop').hidden = true;
+        send({ cmd: 'test_target_alert' });
+      });
+      document.getElementById('btn-test-other').addEventListener('click', function () { send({ cmd: 'test_other_alert' }); });
+      document.getElementById('btn-clear-cache').addEventListener('click', function () {
+        galleries = {}; currentImageKey = '';
+        send({ cmd: 'clear_cache' });
+      });
+      document.getElementById('update-banner').addEventListener('click', function () {
+        if (currentState && currentState.update_available_url) send({ cmd: 'open_external_url', url: currentState.update_available_url });
+      });
+
+      // Red alert actions
+      document.getElementById('btn-alert-open').addEventListener('click', function () { send({ cmd: 'open_product' }); });
+      document.getElementById('btn-alert-mute').addEventListener('click', function () { send({ cmd: 'mute_active_alarm' }); });
+      document.getElementById('btn-alert-dismiss').addEventListener('click', function () { send({ cmd: 'dismiss_red_alert' }); });
+
+      // Onboarding
+      document.getElementById('ob-btn-left').addEventListener('click', function () {
+        if (obStep === 1) { obDismissed = true; send({ cmd: 'complete_onboarding' }); }
+        else { obStep -= 1; updateObStepUI(); }
+      });
+      document.getElementById('ob-btn-next').addEventListener('click', function () {
+        var ue = document.getElementById('ob-url-error');
+        var ne = document.getElementById('ob-ntfy-error');
+        if (obStep === 1) {
+          var raw = document.getElementById('ob-url-input').value.trim();
+          if (raw && !isValidInditexUrl(raw)) { ue.textContent = t('obUrlErr'); ue.hidden = false; return; }
+          ue.hidden = true; obStep = 2; updateObStepUI();
+        } else if (obStep === 2) {
+          send({ cmd: 'set_target_sizes', sizes: obSelectedSizes });
+          obStep = 3; updateObStepUI();
+        } else {
+          var u = document.getElementById('ob-url-input').value.trim();
+          var n = document.getElementById('ob-ntfy-input').value.trim();
+          if (n && !/^[A-Za-z0-9_-]{1,64}$/.test(n)) { ne.textContent = t('obNtfyErr'); ne.hidden = false; return; }
+          ne.hidden = true;
+          if (n) send({ cmd: 'save_remote_notify', ntfy_topic: n, webhook_url: (currentState && currentState.webhook_url) || '', github_repo: null });
+          if (u && isValidInditexUrl(u)) send({ cmd: 'add_product', url: u });
+          obDismissed = true;
+          send({ cmd: 'complete_onboarding' });
+        }
+      });
+
+      window.__APP_UPDATE__ = renderState;
+      send({ cmd: 'ready' });
+    })();
+  </script>
+</body>
+</html>
