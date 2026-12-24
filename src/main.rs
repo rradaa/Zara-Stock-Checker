@@ -37,7 +37,9 @@ use zara_stock_checker::zara::{
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const INDEX_HTML: &str = include_str!("../assets/index.html");
 const APP_LOGO_PNG: &[u8] = include_bytes!("../assets/app-logo.png");
+const APP_LOGO_MONO_PNG: &[u8] = include_bytes!("../assets/app-logo-mono.png");
 const WINDOW_ICON_RGBA: &[u8] = include_bytes!("../assets/app-logo-64.rgba");
+const DEFAULT_GITHUB_REPO: &str = "rradaa/Zara-Stock-Checker";
 const MANUAL_CHECK_COOLDOWN_SECS: u64 = 5;
 const WEBVIEW_FALLBACK_TIMEOUT_SECS: u64 = 18;
 const WATCHDOG_ERROR_THRESHOLD: u32 = 4;
@@ -831,22 +833,16 @@ fn spawn_polling_runtime(
             let mut trackers: HashMap<String, StockTracker> = HashMap::new();
             let mut round_robin_idx: usize = 0;
 
-            // Optional GitHub update check on startup
+            // Automatic GitHub update check on startup
             {
-                let (enabled, repo) = {
-                    let s = lock_state(&state);
-                    (s.config.check_updates, s.config.github_repo.clone())
-                };
-                if enabled && !repo.trim().is_empty() {
-                    let u_state = Arc::clone(&state);
-                    let u_proxy = proxy.clone();
-                    tokio::spawn(async move {
-                        if let Some((tag, url)) = check_github_update(&repo).await {
-                            lock_state(&u_state).update_available = Some((tag, url));
-                            let _ = u_proxy.send_event(UserEvent::SyncUi);
-                        }
-                    });
-                }
+                let u_state = Arc::clone(&state);
+                let u_proxy = proxy.clone();
+                tokio::spawn(async move {
+                    if let Some((tag, url)) = check_github_update(DEFAULT_GITHUB_REPO).await {
+                        lock_state(&u_state).update_available = Some((tag, url));
+                        let _ = u_proxy.send_event(UserEvent::SyncUi);
+                    }
+                });
             }
 
             // 1-second UI countdown & snooze-expiry ticker
@@ -1469,6 +1465,14 @@ fn main() {
                     .header("Content-Type", "image/png")
                     .header("Access-Control-Allow-Origin", "*")
                     .body(std::borrow::Cow::Borrowed(APP_LOGO_PNG))
+                    .unwrap();
+            }
+            if path == "/logo-mono.png" {
+                return wry::http::Response::builder()
+                    .status(200)
+                    .header("Content-Type", "image/png")
+                    .header("Access-Control-Allow-Origin", "*")
+                    .body(std::borrow::Cow::Borrowed(APP_LOGO_MONO_PNG))
                     .unwrap();
             }
             if path == "/product-image" {

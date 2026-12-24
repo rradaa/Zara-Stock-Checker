@@ -937,7 +937,7 @@
             <button type="button" class="theme-card" data-theme-choice="obsidian" id="ob-theme-obsidian">
               <span class="theme-swatch obsidian"></span>
               <span class="theme-card-copy">
-                <strong id="ob-theme-obs-t">Obsidian Dark</strong>
+                <strong id="ob-theme-obs-t">Monochrome</strong>
                 <span id="ob-theme-obs-d">Pure black monochrome</span>
               </span>
             </button>
@@ -1020,18 +1020,17 @@
           <button type="button" class="theme-card" data-theme-choice="obsidian" id="st-theme-obsidian">
             <span class="theme-swatch obsidian"></span>
             <span class="theme-card-copy">
-              <strong id="st-theme-obs-t">Obsidian Dark</strong>
+              <strong id="st-theme-obs-t">Monochrome</strong>
               <span id="st-theme-obs-d">Pure black monochrome</span>
             </span>
           </button>
         </div>
       </div>
       <div>
-        <div class="drawer-sec" id="st-sec-remote">Remote Notifications &amp; Updates</div>
+        <div class="drawer-sec" id="st-sec-remote">Remote Notifications</div>
         <div style="display:flex; flex-direction:column; gap:9px;">
           <div><label class="field-label" for="ntfy-input">ntfy.sh topic</label><input type="text" class="input mono" id="ntfy-input" placeholder="example-topic" /></div>
           <div><label class="field-label" for="webhook-input">Webhook URL</label><input type="url" class="input mono" id="webhook-input" placeholder="https://..." /></div>
-          <div><label class="field-label" for="repo-input" id="lbl-repo">GitHub repo (optional update check)</label><input type="text" class="input mono" id="repo-input" placeholder="owner/repo" /></div>
           <div class="btn-row">
             <button type="button" class="btn btn-primary" id="btn-save-remote">Save</button>
             <button type="button" class="btn btn-secondary" id="btn-test-remote">Send Test</button>
@@ -1139,7 +1138,7 @@
           obThemeLabel: 'Appearance theme',
           themePlumT: 'Plum Charcoal',
           themePlumD: 'Warm dark editorial',
-          themeObsT: 'Obsidian Dark',
+          themeObsT: 'Monochrome',
           themeObsD: 'Pure black monochrome',
           obUrlLabel: 'Product URL',
           obUrlHint: 'Automatically pulls plain white-background photos, price history, and live sizes.',
@@ -1161,7 +1160,7 @@
           stHeading: 'Settings',
           stAlerts: 'Alerts & Behavior',
           stTheme: 'Theme',
-          stRemote: 'Remote Notifications & Updates',
+          stRemote: 'Remote Notifications',
           stMaint: 'Maintenance & Tests',
           tgSoundT: 'Sound alert', tgSoundD: 'Audio cues on restocks',
           tgContT: 'Continuous alarm', tgContD: 'Repeat until dismissed',
@@ -1238,7 +1237,7 @@
           obThemeLabel: 'Görünüm teması',
           themePlumT: 'Mürdüm Kömür',
           themePlumD: 'Sıcak koyu editoryal',
-          themeObsT: 'Obsidyen Siyah',
+          themeObsT: 'Monokrom',
           themeObsD: 'Saf siyah monokrom',
           obUrlLabel: 'Ürün bağlantısı',
           obUrlHint: 'Düz beyaz arkaplanlı görseller, fiyat geçmişi ve canlı bedenler otomatik çekilir.',
@@ -1260,7 +1259,7 @@
           stHeading: 'Ayarlar',
           stAlerts: 'Uyarılar ve Davranış',
           stTheme: 'Tema',
-          stRemote: 'Uzak Bildirimler ve Güncelleme',
+          stRemote: 'Uzak Bildirimler',
           stMaint: 'Bakım ve Testler',
           tgSoundT: 'Sesli alarm', tgSoundD: 'Stok geldiğinde sesli uyarı',
           tgContT: 'Sürekli alarm', tgContD: 'Kapatılana kadar tekrarla',
@@ -1898,6 +1897,7 @@
         var activeTheme = (state.theme === 'obsidian') ? 'obsidian' : 'plum';
         if (activeTheme === 'obsidian') document.documentElement.setAttribute('data-theme', 'obsidian');
         else document.documentElement.removeAttribute('data-theme');
+        syncBrandLogos(activeTheme);
         document.querySelectorAll('[data-theme-choice]').forEach(function (el) {
           el.classList.toggle('selected', el.getAttribute('data-theme-choice') === activeTheme);
         });
@@ -1918,8 +1918,6 @@
         if (document.activeElement !== ni) ni.value = state.ntfy_topic || '';
         var wi = document.getElementById('webhook-input');
         if (document.activeElement !== wi) wi.value = state.webhook_url || '';
-        var ri = document.getElementById('repo-input');
-        if (document.activeElement !== ri) ri.value = state.github_repo || '';
 
         document.getElementById('onboarding-overlay').hidden = (state.onboarding_completed || obDismissed);
 
@@ -2027,11 +2025,21 @@
       document.getElementById('tg-autoopen').addEventListener('click', function () { send({ cmd: 'toggle_auto_open_on_target' }); });
       document.getElementById('tg-autopause').addEventListener('click', function () { send({ cmd: 'toggle_auto_pause_on_target' }); });
       document.getElementById('ob-tg-autopause').addEventListener('click', function () { send({ cmd: 'toggle_auto_pause_on_target' }); });
+      function syncBrandLogos(theme) {
+        var logoSrc = (theme === 'obsidian')
+          ? 'http://zaraapp.localhost/logo-mono.png'
+          : 'http://zaraapp.localhost/logo.png';
+        document.querySelectorAll('img[src*="zaraapp.localhost/logo"]').forEach(function (img) {
+          if (img.getAttribute('src') !== logoSrc) img.setAttribute('src', logoSrc);
+        });
+      }
+
       document.querySelectorAll('[data-theme-choice]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var chosen = btn.getAttribute('data-theme-choice') || 'plum';
           if (chosen === 'obsidian') document.documentElement.setAttribute('data-theme', 'obsidian');
           else document.documentElement.removeAttribute('data-theme');
+          syncBrandLogos(chosen);
           document.querySelectorAll('[data-theme-choice]').forEach(function (el) {
             el.classList.toggle('selected', el.getAttribute('data-theme-choice') === chosen);
           });
@@ -2047,7 +2055,7 @@
           cmd: 'save_remote_notify',
           ntfy_topic: document.getElementById('ntfy-input').value.trim(),
           webhook_url: document.getElementById('webhook-input').value.trim(),
-          github_repo: document.getElementById('repo-input').value.trim()
+          github_repo: null
         });
       });
       document.getElementById('btn-test-remote').addEventListener('click', function () { send({ cmd: 'test_remote_notify' }); });
