@@ -40,6 +40,32 @@
       --ease: 170ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
+    :root[data-theme="obsidian"] {
+      color-scheme: dark;
+      --bg: #000000;
+      --surface: #0D0D0D;
+      --surface-elevated: #171717;
+      --surface-hover: #222222;
+      --stage-top: #0A0A0A;
+      --stage-bottom: #000000;
+      --border: #262626;
+      --border-strong: #404040;
+      --primary: #FFFFFF;
+      --primary-hover: #E5E5E5;
+      --on-primary: #000000;
+      --text: #F5F5F5;
+      --muted: #9E9E9E;
+      --in-stock: #FFFFFF;
+      --in-stock-bg: #1A1A1A;
+      --low-stock: #D4D4D4;
+      --low-stock-bg: #171717;
+      --sold-out: #737373;
+      --sold-out-bg: rgba(255, 255, 255, 0.04);
+      --error: #E5E5E5;
+      --critical-top: #0A0A0A;
+      --critical-bottom: #000000;
+    }
+
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     [hidden] { display: none !important; }
 
@@ -596,6 +622,37 @@
       font-weight: 600;
     }
     .onboard-size-btn.selected { border-color: var(--primary); background: rgba(242, 184, 198, 0.12); color: var(--primary); }
+    :root[data-theme="obsidian"] .onboard-size-btn.selected { background: rgba(255, 255, 255, 0.1); }
+    .theme-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .theme-card {
+      display: flex; align-items: center; gap: 12px;
+      padding: 12px 14px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--surface-elevated);
+      text-align: left; transition: border-color var(--ease), background var(--ease);
+    }
+    .theme-card:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+    .theme-card.selected { border-color: var(--primary); background: var(--surface-hover); }
+    .theme-swatch {
+      width: 34px; height: 26px; border-radius: 6px; flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.18); position: relative; overflow: hidden;
+    }
+    .theme-swatch.plum { background: linear-gradient(135deg, #161014 55%, #F2B8C6 55%); }
+    .theme-swatch.obsidian { background: linear-gradient(135deg, #000000 55%, #FFFFFF 55%); }
+    .theme-card-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .theme-card-copy strong { font-size: 13px; font-weight: 600; color: var(--text); }
+    .theme-card-copy span { font-size: 11.5px; color: var(--muted); }
+    .ntfy-guide {
+      border: 1px solid var(--border); border-radius: var(--radius-sm);
+      background: var(--bg); padding: 12px 14px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .ntfy-guide-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .ntfy-guide-head strong { font-size: 12.5px; font-weight: 600; color: var(--text); }
+    .ntfy-guide-list {
+      margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px;
+      font-size: 12px; color: var(--muted); line-height: 1.45;
+    }
+    .ntfy-guide-note { font-size: 11.5px; color: var(--muted); opacity: 0.85; border-top: 1px solid var(--border); padding-top: 7px; }
     .onboard-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--border); }
     .onboard-disclaimer { margin-top: 14px; font-size: 11.5px; color: var(--muted); opacity: 0.72; }
 
@@ -707,7 +764,7 @@
           <button type="button" data-lang="tr" id="lang-tr">TR</button>
           <button type="button" data-lang="en" id="lang-en">EN</button>
         </div>
-        <button type="button" class="icon-btn" id="btn-help" title="Tutorial">?</button>
+        <button type="button" class="icon-btn" id="btn-help" title="Welcome">?</button>
         <button type="button" class="icon-btn" id="btn-settings" title="Settings">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
@@ -868,6 +925,25 @@
       </div>
       <div class="onboard-body" id="ob-step-1">
         <div>
+          <label class="field-label" id="ob-theme-label">Theme</label>
+          <div class="theme-grid">
+            <button type="button" class="theme-card" data-theme-choice="plum" id="ob-theme-plum">
+              <span class="theme-swatch plum"></span>
+              <span class="theme-card-copy">
+                <strong id="ob-theme-plum-t">Plum Charcoal</strong>
+                <span id="ob-theme-plum-d">Warm dark editorial</span>
+              </span>
+            </button>
+            <button type="button" class="theme-card" data-theme-choice="obsidian" id="ob-theme-obsidian">
+              <span class="theme-swatch obsidian"></span>
+              <span class="theme-card-copy">
+                <strong id="ob-theme-obs-t">Obsidian Dark</strong>
+                <span id="ob-theme-obs-d">Pure black monochrome</span>
+              </span>
+            </button>
+          </div>
+        </div>
+        <div>
           <label class="field-label" for="ob-url-input" id="ob-url-label">Product URL</label>
           <input type="url" class="input mono" id="ob-url-input" placeholder="https://www.zara.com/..." />
           <p class="field-hint" id="ob-url-hint">Automatically pulls plain white-background photos, price history, and live sizes.</p>
@@ -888,6 +964,18 @@
           <input type="text" class="input mono" id="ob-ntfy-input" placeholder="example-topic" />
           <p class="field-error" id="ob-ntfy-error" hidden></p>
         </div>
+        <div class="ntfy-guide">
+          <div class="ntfy-guide-head">
+            <strong id="ob-ntfy-guide-t">ntfy.sh Mobile Alert Guide</strong>
+          </div>
+          <ol class="ntfy-guide-list">
+            <li id="ob-ntfy-s1">Install the free <strong>ntfy</strong> app on iOS or Android (no account needed).</li>
+            <li id="ob-ntfy-s2">Open the app and tap <strong>+</strong> to subscribe to a unique, private topic name (for example: <span class="mono">my-zara-94k2</span>).</li>
+            <li id="ob-ntfy-s3">Paste that exact topic name into the field above (letters, digits, <code>-</code> and <code>_</code> only).</li>
+            <li id="ob-ntfy-s4">After clicking Start, open Settings and press <strong>Send Test</strong> to verify push delivery on your phone.</li>
+          </ol>
+          <p class="ntfy-guide-note" id="ob-ntfy-note">Tip: anyone who knows the topic name can read its messages, so avoid simple words.</p>
+        </div>
       </div>
       <div class="onboard-footer">
         <button type="button" class="btn btn-ghost" id="ob-btn-left">Skip</button>
@@ -901,7 +989,10 @@
   <div class="drawer-backdrop" id="settings-backdrop" hidden>
     <aside class="drawer">
       <div class="drawer-head">
-        <h2 id="st-heading">Settings</h2>
+        <div>
+          <h2 id="st-heading">Settings</h2>
+          <span class="mono" id="st-version" style="font-size:11.5px; color:var(--muted);">v1.0.0</span>
+        </div>
         <button type="button" class="icon-btn" id="btn-close-settings">✕</button>
       </div>
       <div>
@@ -914,6 +1005,25 @@
           <div class="toggle-item" id="tg-autoopen"><div class="toggle-copy"><strong id="tg-ao-t">Auto-open product page</strong><span id="tg-ao-d">Open browser on target restock</span></div><span class="switch" id="sw-autoopen"></span></div>
           <div class="toggle-item" id="tg-autopause"><div class="toggle-copy"><strong id="tg-ap-t">Auto-pause after target alert</strong><span id="tg-ap-d">Pause item after catching stock</span></div><span class="switch" id="sw-autopause"></span></div>
           <div class="toggle-item" id="tg-minimized"><div class="toggle-copy"><strong id="tg-min-t">Start minimized to tray</strong><span id="tg-min-d">Launch quietly in Windows system tray</span></div><span class="switch" id="sw-minimized"></span></div>
+        </div>
+      </div>
+      <div>
+        <div class="drawer-sec" id="st-sec-theme">Theme</div>
+        <div class="theme-grid">
+          <button type="button" class="theme-card" data-theme-choice="plum" id="st-theme-plum">
+            <span class="theme-swatch plum"></span>
+            <span class="theme-card-copy">
+              <strong id="st-theme-plum-t">Plum Charcoal</strong>
+              <span id="st-theme-plum-d">Warm dark editorial</span>
+            </span>
+          </button>
+          <button type="button" class="theme-card" data-theme-choice="obsidian" id="st-theme-obsidian">
+            <span class="theme-swatch obsidian"></span>
+            <span class="theme-card-copy">
+              <strong id="st-theme-obs-t">Obsidian Dark</strong>
+              <span id="st-theme-obs-d">Pure black monochrome</span>
+            </span>
+          </button>
         </div>
       </div>
       <div>
@@ -978,10 +1088,10 @@
           emptyWatchlist: 'No products yet. Click + Add to paste a Zara product URL.',
           placeholder: 'Plain white-background photos are loaded and cleaned automatically.',
           noProduct: 'No product selected',
-          pause: 'Pause',
+          pause: 'Stop Item',
           resume: 'Resume',
-          pauseAll: 'Pause All',
-          resumeAll: 'Resume All',
+          pauseAll: 'Stop Checking',
+          resumeAll: 'Resume Checking',
           snooze30: 'Snooze 30m',
           cancelSnooze: 'End Snooze',
           purchased: 'Purchased',
@@ -1021,22 +1131,36 @@
           status_back_soon: 'Back Soon',
           status_out_of_stock: 'Sold Out',
           status_unknown: 'Unknown',
-          step1: '1. Product Link',
+          step1: '1. Welcome & Theme',
           step2: '2. Target Sizes',
-          step3: '3. Alerts',
+          step3: '3. Alerts & ntfy',
           obTitle: 'Welcome to Zara Stock Checker',
           obSub: 'Track any Zara product and get alerted when your size restocks.',
+          obThemeLabel: 'Appearance theme',
+          themePlumT: 'Plum Charcoal',
+          themePlumD: 'Warm dark editorial',
+          themeObsT: 'Obsidian Dark',
+          themeObsD: 'Pure black monochrome',
           obUrlLabel: 'Product URL',
           obUrlHint: 'Automatically pulls plain white-background photos, price history, and live sizes.',
           obUrlErr: 'Please enter a valid https://www.zara.com/... product URL.',
+          obNtfyLabel: 'Optional ntfy.sh topic',
           obNtfyErr: 'Topic may only contain letters, digits, - and _.',
+          obNtfyGuideT: 'ntfy.sh Mobile Alert Guide',
+          obNtfyS1: 'Install the free <strong>ntfy</strong> app on iOS or Android (no account needed).',
+          obNtfyS2: 'Open the app and tap <strong>+</strong> to subscribe to a unique, private topic name (e.g. <span class="mono">my-zara-94k2</span>).',
+          obNtfyS3: 'Paste that exact topic name into the field above (letters, digits, <code>-</code> and <code>_</code> only).',
+          obNtfyS4: 'After clicking Start, open Settings and press <strong>Send Test</strong> to verify push delivery on your phone.',
+          obNtfyNote: 'Tip: anyone who knows the topic name can read its messages, so avoid simple words.',
           obSizeHint: 'Select one or more target sizes for the full-screen red alert.',
+          helpTitle: 'Welcome',
           skip: 'Skip',
           back: 'Back',
           cont: 'Continue',
           start: 'Start',
           stHeading: 'Settings',
           stAlerts: 'Alerts & Behavior',
+          stTheme: 'Theme',
           stRemote: 'Remote Notifications & Updates',
           stMaint: 'Maintenance & Tests',
           tgSoundT: 'Sound alert', tgSoundD: 'Audio cues on restocks',
@@ -1046,6 +1170,7 @@
           tgAoT: 'Auto-open product page', tgAoD: 'Open browser on target restock',
           tgApT: 'Auto-pause after target alert', tgApD: 'Pause item after catching stock',
           tgMinT: 'Start minimized to tray', tgMinD: 'Launch quietly in Windows tray',
+          tgUpdT: 'Automatic update check', tgUpdD: 'Check GitHub Releases for new versions',
           save: 'Save', sendTest: 'Send Test',
           testTarget: 'Test Red Alert', testOther: 'Test Other Size',
           clearCache: 'Clear Cache',
@@ -1062,10 +1187,10 @@
           emptyWatchlist: 'Henüz ürün yok. + Ekle ile bir Zara ürün linki ekleyin.',
           placeholder: 'Yalnızca düz beyaz arkaplanlı görseller yüklenir ve temizlenir.',
           noProduct: 'Ürün seçilmedi',
-          pause: 'Duraklat',
+          pause: 'Ürünü Durdur',
           resume: 'Devam Et',
-          pauseAll: 'Tümünü Duraklat',
-          resumeAll: 'Tümünü Başlat',
+          pauseAll: 'Sorgulamayı Durdur',
+          resumeAll: 'Sorgulamayı Başlat',
           snooze30: '30 dk Ertele',
           cancelSnooze: 'Ertelemeyi Bitir',
           purchased: 'Satın Aldım',
@@ -1105,22 +1230,36 @@
           status_back_soon: 'Yakında',
           status_out_of_stock: 'Tükendi',
           status_unknown: 'Bilinmiyor',
-          step1: '1. Ürün Linki',
+          step1: '1. Karşılama ve Tema',
           step2: '2. Hedef Bedenler',
-          step3: '3. Bildirimler',
+          step3: '3. Bildirimler ve ntfy',
           obTitle: 'Zara Stock Checker’a Hoş Geldiniz',
           obSub: 'Herhangi bir Zara ürününü takip edin, bedeniniz stoğa girince haberdar olun.',
+          obThemeLabel: 'Görünüm teması',
+          themePlumT: 'Mürdüm Kömür',
+          themePlumD: 'Sıcak koyu editoryal',
+          themeObsT: 'Obsidyen Siyah',
+          themeObsD: 'Saf siyah monokrom',
           obUrlLabel: 'Ürün bağlantısı',
           obUrlHint: 'Düz beyaz arkaplanlı görseller, fiyat geçmişi ve canlı bedenler otomatik çekilir.',
           obUrlErr: 'Lütfen geçerli bir https://www.zara.com/... ürün linki girin.',
+          obNtfyLabel: 'İsteğe bağlı ntfy.sh konu adı',
           obNtfyErr: 'Konu adı yalnızca harf, rakam, - ve _ içerebilir.',
+          obNtfyGuideT: 'ntfy.sh Telefon Bildirim Rehberi',
+          obNtfyS1: 'iOS veya Android telefonunuza ücretsiz <strong>ntfy</strong> uygulamasını indirin (hesap gerekmez).',
+          obNtfyS2: 'Uygulamayı açın ve <strong>+</strong> tuşuna basıp kimsenin tahmin edemeyeceği özel bir konu adına abone olun (örn: <span class="mono">benim-zara-94k2</span>).',
+          obNtfyS3: 'Aynı konu adını yukarıdaki kutuya yapıştırın (sadece harf, rakam, <code>-</code> ve <code>_</code>).',
+          obNtfyS4: 'Başla dedikten sonra Ayarlar’ı açıp <strong>Test Gönder</strong>’e basın ve telefonunuza bildirim geldiğini doğrulayın.',
+          obNtfyNote: 'İpucu: Konu adını bilen herkes o kanaldaki mesajları okuyabilir, basit kelimeler kullanmayın.',
           obSizeHint: 'Tam ekran kırmızı alarm için hedef beden(leri) seçin.',
+          helpTitle: 'Karşılama',
           skip: 'Atla',
           back: 'Geri',
           cont: 'Devam Et',
           start: 'Başla',
           stHeading: 'Ayarlar',
           stAlerts: 'Uyarılar ve Davranış',
+          stTheme: 'Tema',
           stRemote: 'Uzak Bildirimler ve Güncelleme',
           stMaint: 'Bakım ve Testler',
           tgSoundT: 'Sesli alarm', tgSoundD: 'Stok geldiğinde sesli uyarı',
@@ -1130,6 +1269,7 @@
           tgAoT: 'Sayfayı otomatik aç', tgAoD: 'Hedef beden gelince tarayıcıda aç',
           tgApT: 'Hedef bulununca duraklat', tgApD: 'Stok yakalanınca kontrolü durdur',
           tgMinT: 'Küçülterek başlat', tgMinD: 'Windows sistem tepsisinde başlat',
+          tgUpdT: 'Otomatik güncelleme kontrolü', tgUpdD: 'GitHub Releases üzerinde yeni sürüm ara',
           save: 'Kaydet', sendTest: 'Test Gönder',
           testTarget: 'Kırmızı Alarm Testi', testOther: 'Diğer Beden Testi',
           clearCache: 'Önbelleği Temizle',
@@ -1497,16 +1637,39 @@
         document.getElementById('diag-lbl-lat').textContent = t('diagLat');
 
         document.getElementById('step-lbl-1').textContent = t('step1');
+        document.getElementById('btn-help').title = t('helpTitle');
         document.getElementById('step-lbl-2').textContent = t('step2');
         document.getElementById('step-lbl-3').textContent = t('step3');
         document.getElementById('ob-title').textContent = t('obTitle');
         document.getElementById('ob-sub').textContent = t('obSub');
+        document.getElementById('ob-theme-label').textContent = t('obThemeLabel');
+        document.getElementById('ob-theme-plum-t').textContent = t('themePlumT');
+        document.getElementById('ob-theme-plum-d').textContent = t('themePlumD');
+        document.getElementById('ob-theme-obs-t').textContent = t('themeObsT');
+        document.getElementById('ob-theme-obs-d').textContent = t('themeObsD');
         document.getElementById('ob-url-label').textContent = t('obUrlLabel');
         document.getElementById('ob-url-hint').textContent = t('obUrlHint');
         document.getElementById('ob-size-hint').textContent = t('obSizeHint');
+        document.getElementById('ob-sound-t').textContent = t('tgSoundT');
+        document.getElementById('ob-sound-d').textContent = t('tgSoundD');
+        document.getElementById('ob-ap-t').textContent = t('tgApT');
+        document.getElementById('ob-ap-d').textContent = t('tgApD');
+        document.getElementById('ob-ntfy-label').textContent = t('obNtfyLabel');
+        document.getElementById('ob-ntfy-guide-t').textContent = t('obNtfyGuideT');
+        document.getElementById('ob-ntfy-s1').innerHTML = t('obNtfyS1');
+        document.getElementById('ob-ntfy-s2').innerHTML = t('obNtfyS2');
+        document.getElementById('ob-ntfy-s3').innerHTML = t('obNtfyS3');
+        document.getElementById('ob-ntfy-s4').innerHTML = t('obNtfyS4');
+        document.getElementById('ob-ntfy-note').textContent = t('obNtfyNote');
+        document.getElementById('ob-disclaimer').textContent = t('disclaimer');
 
         document.getElementById('st-heading').textContent = t('stHeading');
         document.getElementById('st-sec-alerts').textContent = t('stAlerts');
+        document.getElementById('st-sec-theme').textContent = t('stTheme');
+        document.getElementById('st-theme-plum-t').textContent = t('themePlumT');
+        document.getElementById('st-theme-plum-d').textContent = t('themePlumD');
+        document.getElementById('st-theme-obs-t').textContent = t('themeObsT');
+        document.getElementById('st-theme-obs-d').textContent = t('themeObsD');
         document.getElementById('st-sec-remote').textContent = t('stRemote');
         document.getElementById('st-sec-maint').textContent = t('stMaint');
         document.getElementById('tg-sound-t').textContent = t('tgSoundT'); document.getElementById('tg-sound-d').textContent = t('tgSoundD');
@@ -1732,6 +1895,13 @@
           upd.hidden = true;
         }
 
+        var activeTheme = (state.theme === 'obsidian') ? 'obsidian' : 'plum';
+        if (activeTheme === 'obsidian') document.documentElement.setAttribute('data-theme', 'obsidian');
+        else document.documentElement.removeAttribute('data-theme');
+        document.querySelectorAll('[data-theme-choice]').forEach(function (el) {
+          el.classList.toggle('selected', el.getAttribute('data-theme-choice') === activeTheme);
+        });
+
         // Toggles
         document.getElementById('sw-sound').classList.toggle('on', !state.sound_muted);
         document.getElementById('ob-sw-sound').classList.toggle('on', !state.sound_muted);
@@ -1742,6 +1912,7 @@
         document.getElementById('sw-autopause').classList.toggle('on', !!state.auto_pause_on_target);
         document.getElementById('ob-sw-ap').classList.toggle('on', !!state.auto_pause_on_target);
         document.getElementById('sw-minimized').classList.toggle('on', !!state.start_minimized);
+        if (state.app_version) document.getElementById('st-version').textContent = 'v' + state.app_version;
 
         var ni = document.getElementById('ntfy-input');
         if (document.activeElement !== ni) ni.value = state.ntfy_topic || '';
@@ -1856,6 +2027,18 @@
       document.getElementById('tg-autoopen').addEventListener('click', function () { send({ cmd: 'toggle_auto_open_on_target' }); });
       document.getElementById('tg-autopause').addEventListener('click', function () { send({ cmd: 'toggle_auto_pause_on_target' }); });
       document.getElementById('ob-tg-autopause').addEventListener('click', function () { send({ cmd: 'toggle_auto_pause_on_target' }); });
+      document.querySelectorAll('[data-theme-choice]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var chosen = btn.getAttribute('data-theme-choice') || 'plum';
+          if (chosen === 'obsidian') document.documentElement.setAttribute('data-theme', 'obsidian');
+          else document.documentElement.removeAttribute('data-theme');
+          document.querySelectorAll('[data-theme-choice]').forEach(function (el) {
+            el.classList.toggle('selected', el.getAttribute('data-theme-choice') === chosen);
+          });
+          send({ cmd: 'set_theme', theme: chosen });
+        });
+      });
+
       document.getElementById('tg-minimized').addEventListener('click', function () { send({ cmd: 'toggle_start_minimized' }); });
 
       // Remote / Maintenance

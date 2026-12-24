@@ -278,10 +278,14 @@ enum IpcCommand {
     ToggleAutoPauseOnTarget,
     ToggleNotifyPriceDrop,
     ToggleStartMinimized,
+    ToggleCheckUpdates,
     ToggleContinuousAlarm,
     MuteActiveAlarm,
     SetLanguage {
         language: String,
+    },
+    SetTheme {
+        theme: String,
     },
     ToggleTargetSize {
         size: String,
@@ -370,6 +374,7 @@ struct UiStatePayload {
     update_available_tag: Option<String>,
     update_available_url: Option<String>,
     language: String,
+    theme: String,
     onboarding_completed: bool,
     status_label: String,
     global_paused: bool,
@@ -381,6 +386,7 @@ struct UiStatePayload {
     auto_pause_on_target: bool,
     notify_price_drop: bool,
     start_minimized: bool,
+    check_updates: bool,
     continuous_alarm: bool,
     ntfy_topic: String,
     webhook_url: String,
@@ -699,6 +705,11 @@ impl SharedAppState {
             update_available_tag: self.update_available.as_ref().map(|(t, _)| t.clone()),
             update_available_url: self.update_available.as_ref().map(|(_, u)| u.clone()),
             language: lang.to_string(),
+            theme: if self.config.theme == "obsidian" {
+                "obsidian".to_string()
+            } else {
+                "plum".to_string()
+            },
             onboarding_completed: self.config.onboarding_completed,
             status_label,
             global_paused: self.global_paused,
@@ -710,6 +721,7 @@ impl SharedAppState {
             auto_pause_on_target: self.config.auto_pause_on_target,
             notify_price_drop: self.config.notify_price_drop,
             start_minimized: self.config.start_minimized,
+            check_updates: self.config.check_updates,
             continuous_alarm: self.config.continuous_alarm,
             ntfy_topic: self.config.ntfy_topic.clone(),
             webhook_url: self.config.webhook_url.clone(),
@@ -1601,6 +1613,12 @@ fn main() {
                     persist_config_snapshot(&s);
                     let _ = ipc_proxy.send_event(UserEvent::SyncUi);
                 }
+                IpcCommand::ToggleCheckUpdates => {
+                    let mut s = lock_state(&ipc_state);
+                    s.config.check_updates = !s.config.check_updates;
+                    persist_config_snapshot(&s);
+                    let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                }
                 IpcCommand::ToggleContinuousAlarm => {
                     let mut s = lock_state(&ipc_state);
                     s.config.continuous_alarm = !s.config.continuous_alarm;
@@ -1617,6 +1635,16 @@ fn main() {
                 IpcCommand::SetLanguage { language } => {
                     let mut s = lock_state(&ipc_state);
                     s.config.language = normalize_language(&language);
+                    persist_config_snapshot(&s);
+                    let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                }
+                IpcCommand::SetTheme { theme } => {
+                    let mut s = lock_state(&ipc_state);
+                    s.config.theme = if theme.trim().eq_ignore_ascii_case("obsidian") {
+                        "obsidian".to_string()
+                    } else {
+                        "plum".to_string()
+                    };
                     persist_config_snapshot(&s);
                     let _ = ipc_proxy.send_event(UserEvent::SyncUi);
                 }
