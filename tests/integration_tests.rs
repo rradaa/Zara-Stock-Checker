@@ -1,7 +1,7 @@
 use zara_stock_checker::monitor::{compute_next_delay_secs, StockTracker, MAX_BACKOFF_SECS};
 use zara_stock_checker::zara::{
-    build_ajax_url, format_price_for_url, is_size_m, parse_product_json, FetchError,
-    SizeAvailability, SizeInfo, ZaraClient,
+    build_ajax_url, extract_store_id, format_price_for_url, is_size_m, parse_akamai_meta_refresh,
+    parse_product_json, FetchError, SizeAvailability, SizeInfo, ZaraClient,
 };
 
 const SAMPLE_URL_TR: &str = "https://www.zara.com/tr/tr/sample-jacket-p0001001.html?v1=999";
@@ -205,6 +205,24 @@ fn stock_tracker_does_not_miss_restock_after_temporary_omission_or_empty_poll() 
         &targets,
     );
     assert!(d_restocked.trigger_target_red_alert);
+}
+
+#[test]
+fn extract_store_id_and_meta_refresh_handle_edge_cases() {
+    let html = r#"<meta http-equiv="refresh"><meta http-equiv="refresh" content="3;url='/tr/tr/x.html?v1=1&amp;ajax=true'">"#;
+    assert_eq!(
+        parse_akamai_meta_refresh(html),
+        Some((3, "/tr/tr/x.html?v1=1&ajax=true".to_string()))
+    );
+
+    let payload = format!(
+        "{{\"mkSpots\":{{\"html\":\"{}\"}},\"analytics\":{{\"storeId\":\"10701\"}}}}",
+        "ğüşıöç".repeat(200)
+    );
+    assert_eq!(
+        extract_store_id(&payload, "https://www.zara.com/tr/tr/test.html").as_deref(),
+        Some("10701")
+    );
 }
 
 /// Optional live integration test. Set `ZARA_TEST_URL` and run:

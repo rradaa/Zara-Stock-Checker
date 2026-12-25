@@ -5,9 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Zara Stock Checker</title>
   <script>
-    if (window.__INITIAL_STATE__ && window.__INITIAL_STATE__.theme === 'obsidian') {
-      document.documentElement.setAttribute('data-theme', 'obsidian');
-    }
+    (function () {
+      var th = '';
+      try { th = localStorage.getItem('zara_theme') || ''; } catch (_) {}
+      if (th !== 'plum' && th !== 'obsidian' && th !== 'porcelain') {
+        th = (window.__INITIAL_STATE__ && window.__INITIAL_STATE__.theme) || 'plum';
+      }
+      if (th === 'obsidian' || th === 'porcelain') {
+        document.documentElement.setAttribute('data-theme', th);
+      }
+    })();
   </script>
   <style>
     :root {
@@ -46,6 +53,19 @@
       --alert-bar-bg: rgba(20, 4, 8, 0.44);
       --scrollbar-thumb: rgba(242, 184, 198, 0.18);
       --scrollbar-thumb-hover: rgba(242, 184, 198, 0.34);
+      --ghost-hover: rgba(255, 255, 255, 0.045);
+      --row-hover: rgba(255, 255, 255, 0.03);
+      --stage-shadow: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.44));
+      --step-track: rgba(255, 255, 255, 0.08);
+      --alert-text: #FFFFFF;
+      --alert-chip-bg: rgba(255, 255, 255, 0.14);
+      --alert-chip-border: rgba(255, 255, 255, 0.55);
+      --alert-badge-bg: rgba(255, 255, 255, 0.16);
+      --alert-badge-border: rgba(255, 255, 255, 0.28);
+      --alert-bar-border: rgba(255, 255, 255, 0.22);
+      --alert-btn-bg: #FFFFFF;
+      --alert-btn-fg: var(--critical-bottom);
+      --alert-outline-border: rgba(255, 255, 255, 0.38);
       --font-sans: 'Segoe UI Variable Text', 'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif;
       --font-mono: 'Cascadia Mono', 'JetBrains Mono', Consolas, monospace;
       --radius-lg: 16px;
@@ -90,6 +110,57 @@
       --alert-bar-bg: rgba(255, 255, 255, 0.10);
       --scrollbar-thumb: rgba(255, 255, 255, 0.18);
       --scrollbar-thumb-hover: rgba(255, 255, 255, 0.34);
+    }
+
+    :root[data-theme="porcelain"] {
+      color-scheme: light;
+      --bg: #F3F4F6;
+      --surface: #FFFFFF;
+      --surface-elevated: #EAECEF;
+      --surface-hover: #E2E8F0;
+      --stage-top: #FFFFFF;
+      --stage-bottom: #F8FAFC;
+      --border: #E2E8F0;
+      --border-strong: #CBD5E1;
+      --primary: #111827;
+      --primary-hover: #1F2937;
+      --on-primary: #FFFFFF;
+      --text: #111827;
+      --muted: #525866;
+      --in-stock: #166534;
+      --in-stock-bg: #DCFCE7;
+      --low-stock: #92400E;
+      --low-stock-bg: #FEF3C7;
+      --sold-out: #64748B;
+      --sold-out-bg: #F1F5F9;
+      --error: #B91C1C;
+      --critical-top: #FEF2F2;
+      --critical-bottom: #F8FAFC;
+      --tile-hover: #EAECEF;
+      --target-bg: #F8FAFC;
+      --target-pill-bg: #EAECEF;
+      --switch-off: #CBD5E1;
+      --switch-knob: #FFFFFF;
+      --stage-ctrl-bg: rgba(255, 255, 255, 0.88);
+      --placeholder: #94A3B8;
+      --step-done: rgba(17, 24, 39, 0.40);
+      --backdrop: rgba(15, 23, 42, 0.36);
+      --alert-bar-bg: rgba(255, 255, 255, 0.88);
+      --scrollbar-thumb: rgba(17, 24, 39, 0.16);
+      --scrollbar-thumb-hover: rgba(17, 24, 39, 0.30);
+      --ghost-hover: rgba(17, 24, 39, 0.055);
+      --row-hover: rgba(17, 24, 39, 0.035);
+      --stage-shadow: drop-shadow(0 14px 24px rgba(15, 23, 42, 0.13));
+      --step-track: #E2E8F0;
+      --alert-text: #111827;
+      --alert-chip-bg: rgba(255, 255, 255, 0.85);
+      --alert-chip-border: #DC2626;
+      --alert-badge-bg: rgba(255, 255, 255, 0.85);
+      --alert-badge-border: rgba(220, 38, 38, 0.40);
+      --alert-bar-border: #E2E8F0;
+      --alert-btn-bg: #DC2626;
+      --alert-btn-fg: #FFFFFF;
+      --alert-outline-border: #CBD5E1;
     }
 
     ::selection { background: var(--target-pill-bg); color: var(--text); }
@@ -139,7 +210,7 @@
     .btn-secondary { background: var(--surface-elevated); border: 1px solid var(--border); color: var(--text); }
     .btn-secondary:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); }
     .btn-ghost { color: var(--muted); padding: 0 10px; }
-    .btn-ghost:hover:not(:disabled) { color: var(--text); background: rgba(255, 255, 255, 0.045); }
+    .btn-ghost:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); }
     .btn-sm { height: 30px; padding: 0 10px; font-size: 12px; }
 
     .icon-btn {
@@ -322,8 +393,25 @@
       text-align: left;
       transition: background var(--ease), border-color var(--ease);
     }
-    .watch-item:hover { background: rgba(255, 255, 255, 0.03); }
+    .watch-item:hover { background: var(--row-hover); }
     .watch-item.active { background: var(--bg); border-color: var(--border-strong); }
+    .watch-item.pinned-item { cursor: grab; }
+    .watch-item.dragging-pin { opacity: 0.42; }
+    .watch-item.drop-before { border-top: 2px solid var(--primary); }
+    .watch-item.drop-after { border-bottom: 2px solid var(--primary); }
+    .pin-grip { color: var(--muted); font-size: 11px; letter-spacing: -1px; margin-right: 2px; opacity: 0.65; }
+    .watchlist-summary {
+      padding: 10px 14px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11.5px;
+      flex-shrink: 0;
+    }
+    .summary-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .summary-row span:first-child { color: var(--muted); }
+    .summary-row span:last-child { font-weight: 600; color: var(--text); }
     .watch-item-top {
       display: flex;
       align-items: center;
@@ -391,7 +479,7 @@
       min-height: 220px;
       border-radius: var(--radius-md);
       background: radial-gradient(circle at 50% 42%, var(--stage-top) 0%, var(--stage-bottom) 82%);
-      border: 1px solid rgba(255, 255, 255, 0.045);
+      border: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -404,7 +492,7 @@
       object-fit: contain;
       display: block;
       cursor: zoom-in;
-      filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.44));
+      filter: var(--stage-shadow);
       animation: fadeScale 240ms cubic-bezier(0.22, 1, 0.36, 1);
     }
     .stage-zoom-btn {
@@ -788,7 +876,7 @@
     }
     .step-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
     .step-item { display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; color: var(--muted); }
-    .step-item .line { height: 3px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); }
+    .step-item .line { height: 3px; border-radius: 999px; background: var(--step-track); }
     .step-item.active { color: var(--primary); }
     .step-item.active .line { background: var(--primary); }
     .step-item.done .line { background: var(--step-done); }
@@ -810,21 +898,23 @@
       font-weight: 600;
     }
     .onboard-size-btn.selected { border-color: var(--primary); background: var(--target-pill-bg); color: var(--primary); }
-    .theme-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .theme-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
     .theme-card {
-      display: flex; align-items: center; gap: 12px;
-      padding: 12px 14px; border-radius: var(--radius-sm);
+      display: flex; align-items: center; gap: 9px;
+      padding: 10px 10px; border-radius: var(--radius-sm);
       border: 1px solid var(--border); background: var(--surface-elevated);
       text-align: left; transition: border-color var(--ease), background var(--ease);
+      min-width: 0;
     }
     .theme-card:hover { border-color: var(--border-strong); background: var(--surface-hover); }
     .theme-card.selected { border-color: var(--primary); background: var(--surface-hover); }
     .theme-swatch {
-      width: 34px; height: 26px; border-radius: 6px; flex-shrink: 0;
-      border: 1px solid rgba(255, 255, 255, 0.18); position: relative; overflow: hidden;
+      width: 28px; height: 22px; border-radius: 6px; flex-shrink: 0;
+      border: 1px solid var(--border-strong); position: relative; overflow: hidden;
     }
     .theme-swatch.plum { background: linear-gradient(135deg, #161014 55%, #F2B8C6 55%); }
     .theme-swatch.obsidian { background: linear-gradient(135deg, #000000 55%, #FFFFFF 55%); }
+    .theme-swatch.porcelain { background: linear-gradient(135deg, #F3F4F6 55%, #111827 55%); }
     .theme-card-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .theme-card-copy strong { font-size: 13px; font-weight: 600; color: var(--text); }
     .theme-card-copy span { font-size: 11.5px; color: var(--muted); }
@@ -895,7 +985,7 @@
       inset: 0;
       z-index: 60;
       background: linear-gradient(180deg, var(--critical-top) 0%, var(--critical-bottom) 100%);
-      color: #FFFFFF;
+      color: var(--alert-text);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -904,15 +994,59 @@
       text-align: center;
       gap: 18px;
     }
-    .alert-badge { padding: 6px 15px; border-radius: 999px; background: rgba(255, 255, 255, 0.16); border: 1px solid rgba(255, 255, 255, 0.28); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; }
+    .alert-badge { padding: 6px 15px; border-radius: 999px; background: var(--alert-badge-bg); border: 1px solid var(--alert-badge-border); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; }
     .alert-sizes-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
-    .alert-size-chip { min-width: 96px; padding: 12px 24px; border-radius: 14px; background: rgba(255, 255, 255, 0.14); border: 2px solid rgba(255, 255, 255, 0.55); font-size: 46px; font-weight: 700; line-height: 1; }
+    .alert-size-chip { min-width: 96px; padding: 12px 24px; border-radius: 14px; background: var(--alert-chip-bg); border: 2px solid var(--alert-chip-border); font-size: 46px; font-weight: 700; line-height: 1; }
     .alert-title { font-size: 24px; font-weight: 600; max-width: 680px; }
-    .alert-meta { font-size: 14px; opacity: 0.9; }
-    .alert-bar { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; padding: 8px; border-radius: 999px; background: var(--alert-bar-bg); border: 1px solid rgba(255, 255, 255, 0.22); }
+    .alert-meta { font-size: 14px; opacity: 0.85; }
+    .alert-bar { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; padding: 8px; border-radius: 999px; background: var(--alert-bar-bg); border: 1px solid var(--alert-bar-border); }
     .alert-bar .btn { border-radius: 999px; height: 40px; padding: 0 20px; }
-    .alert-bar .btn-white { background: #FFFFFF; color: var(--critical-bottom); font-weight: 700; }
-    .alert-bar .btn-outline-white { border: 1px solid rgba(255, 255, 255, 0.38); color: #FFFFFF; }
+    .alert-bar .btn-white { background: var(--alert-btn-bg); color: var(--alert-btn-fg); font-weight: 700; }
+    .alert-bar .btn-outline-white { border: 1px solid var(--alert-outline-border); color: var(--alert-text); }
+
+    .clipboard-card {
+      position: fixed;
+      bottom: 48px;
+      left: 26px;
+      z-index: 47;
+      width: min(360px, calc(100vw - 36px));
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.24);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      animation: panelIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .clipboard-card-title { font-size: 12.5px; font-weight: 600; color: var(--text); }
+    .clipboard-card-url { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .compare-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+    .compare-fx { font-size: 11.5px; color: var(--muted); }
+    .compare-list { display: flex; flex-direction: column; gap: 9px; }
+    .compare-card {
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .compare-card.cheapest { border-color: var(--primary); }
+    .compare-card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .compare-country { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+    .compare-code { padding: 2px 7px; border-radius: 6px; background: var(--surface-elevated); border: 1px solid var(--border); font-size: 11px; font-weight: 700; }
+    .compare-price-col { text-align: right; }
+    .compare-local-price { font-size: 14px; font-weight: 700; color: var(--text); }
+    .compare-try-price { font-size: 11.5px; color: var(--muted); }
+    .compare-sizes { display: flex; flex-wrap: wrap; gap: 6px; }
+    .compare-pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); }
+    .compare-pill.in_stock { color: var(--in-stock); background: var(--in-stock-bg); border-color: transparent; }
+    .compare-pill.low_on_stock { color: var(--low-stock); background: var(--low-stock-bg); border-color: transparent; }
+    .compare-pill.out_of_stock, .compare-pill.coming_soon, .compare-pill.back_soon, .compare-pill.unknown { color: var(--sold-out); background: var(--sold-out-bg); }
+    .compare-pill.is-target { outline: 1.5px solid var(--primary); font-weight: 600; }
 
     .update-card {
       position: fixed;
@@ -1204,6 +1338,7 @@
           <div class="group-filter-bar" id="group-filter-bar" hidden></div>
         </div>
         <div class="watchlist-scroll" id="watchlist-scroll"></div>
+        <div class="watchlist-summary tabular" id="watchlist-summary" hidden></div>
       </aside>
 
       <!-- Column 2: Plain White-Background Cutout Gallery -->
@@ -1276,6 +1411,7 @@
           <button type="button" class="tab-btn active" data-tab="sizes" id="tab-btn-sizes">Sizes</button>
           <button type="button" class="tab-btn" data-tab="prices" id="tab-btn-prices">Prices</button>
           <button type="button" class="tab-btn" data-tab="stores" id="tab-btn-stores">Stores</button>
+          <button type="button" class="tab-btn" data-tab="compare" id="tab-btn-compare">Compare</button>
           <button type="button" class="tab-btn" data-tab="schedule" id="tab-btn-schedule">Schedule</button>
           <button type="button" class="tab-btn" data-tab="activity" id="tab-btn-activity">Activity</button>
           <span class="tab-indicator" id="tab-indicator"></span>
@@ -1322,6 +1458,16 @@
               <button type="button" class="group-chip" data-quick-city="Antalya">Antalya</button>
             </div>
             <div id="stores-results"></div>
+          </div>
+
+          <!-- Region & Currency Compare Tab -->
+          <div class="tab-panel" id="panel-compare" hidden>
+            <p class="section-hint" id="compare-hint">Compare price (with live FX rates) and size stock across TR, ES, DE, and UK</p>
+            <div class="compare-head">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-compare-regions">Compare TR · ES · DE · UK</button>
+              <span class="compare-fx tabular" id="compare-fx-info"></span>
+            </div>
+            <div id="compare-results"></div>
           </div>
 
           <!-- Schedule & Health Tab -->
@@ -1402,6 +1548,13 @@
                 <span id="ob-theme-obs-d">Pure black monochrome</span>
               </span>
             </button>
+            <button type="button" class="theme-card" data-theme-choice="porcelain" id="ob-theme-porcelain">
+              <span class="theme-swatch porcelain"></span>
+              <span class="theme-card-copy">
+                <strong id="ob-theme-por-t">Porcelain White</strong>
+                <span id="ob-theme-por-d">Light editorial</span>
+              </span>
+            </button>
           </div>
         </div>
         <div>
@@ -1452,7 +1605,7 @@
       <div class="drawer-head">
         <div>
           <h2 id="st-heading">Settings</h2>
-          <span class="mono" id="st-version" style="font-size:11.5px; color:var(--muted);">v1.0.5</span>
+          <span class="mono" id="st-version" style="font-size:11.5px; color:var(--muted);">v1.0.6</span>
         </div>
         <button type="button" class="icon-btn" id="btn-close-settings">✕</button>
       </div>
@@ -1464,6 +1617,7 @@
           <div class="toggle-item" id="tg-othersizes"><div class="toggle-copy"><strong id="tg-other-t">Alert on other sizes</strong><span id="tg-other-d">Notify when non-target sizes restock</span></div><span class="switch" id="sw-othersizes"></span></div>
           <div class="toggle-item" id="tg-fullscreen"><div class="toggle-copy"><strong id="tg-fs-t">Full-screen red alert</strong><span id="tg-fs-d">Open full-screen overlay on target restock</span></div><span class="switch" id="sw-fullscreen"></span></div>
           <div class="toggle-item" id="tg-pricedrop"><div class="toggle-copy"><strong id="tg-pd-t">Price drop alerts</strong><span id="tg-pd-d">Notify when tracked items get cheaper</span></div><span class="switch" id="sw-pricedrop"></span></div>
+          <div class="toggle-item" id="tg-clipboard"><div class="toggle-copy"><strong id="tg-clip-t">Clipboard link watcher</strong><span id="tg-clip-d">Quietly offer to add copied Zara URLs</span></div><span class="switch" id="sw-clipboard"></span></div>
           <div class="toggle-item" id="tg-sleep"><div class="toggle-copy"><strong id="tg-sleep-t">Keep PC awake</strong><span id="tg-sleep-d">Prevent sleep while active</span></div><span class="switch" id="sw-sleep"></span></div>
           <div class="toggle-item" id="tg-autoopen"><div class="toggle-copy"><strong id="tg-ao-t">Auto-open product page</strong><span id="tg-ao-d">Open browser on target restock</span></div><span class="switch" id="sw-autoopen"></span></div>
           <div class="toggle-item" id="tg-autopause"><div class="toggle-copy"><strong id="tg-ap-t">Auto-pause after target alert</strong><span id="tg-ap-d">Pause item after catching stock</span></div><span class="switch" id="sw-autopause"></span></div>
@@ -1493,6 +1647,13 @@
             <span class="theme-card-copy">
               <strong id="st-theme-obs-t">Monochrome</strong>
               <span id="st-theme-obs-d">Pure black monochrome</span>
+            </span>
+          </button>
+          <button type="button" class="theme-card" data-theme-choice="porcelain" id="st-theme-porcelain">
+            <span class="theme-swatch porcelain"></span>
+            <span class="theme-card-copy">
+              <strong id="st-theme-por-t">Porcelain White</strong>
+              <span id="st-theme-por-d">Light editorial</span>
             </span>
           </button>
         </div>
@@ -1585,6 +1746,15 @@
     </div>
   </div>
 
+  <div class="clipboard-card" id="clipboard-card" hidden>
+    <div class="clipboard-card-title" id="clip-card-title">Zara link detected in clipboard</div>
+    <div class="clipboard-card-url mono" id="clip-card-url"></div>
+    <div class="btn-row">
+      <button type="button" class="btn btn-primary btn-sm" id="btn-clip-add">Add to Watchlist</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-clip-dismiss">Dismiss</button>
+    </div>
+  </div>
+
   <div class="toast" id="toast" hidden></div>
 
   <script>
@@ -1639,6 +1809,7 @@
           tabSizes: 'Sizes',
           tabPrices: 'Prices',
           tabStores: 'Stores',
+          tabCompare: 'Compare',
           tabSchedule: 'Schedule',
           tabActivity: 'Activity',
           searchPlaceholder: 'Search products…',
@@ -1713,6 +1884,23 @@
           themePlumD: 'Warm dark editorial',
           themeObsT: 'Monochrome',
           themeObsD: 'Pure black monochrome',
+          themePorT: 'Porcelain White',
+          themePorD: 'Light editorial',
+          tgClipT: 'Clipboard link watcher',
+          tgClipD: 'Quietly offer to add copied Zara URLs',
+          clipTitle: 'Zara link copied — add to watchlist?',
+          clipAdd: 'Add',
+          clipDismiss: 'Dismiss',
+          dragPinHint: 'Drag to reorder pinned items',
+          basketTracked: 'Watched total ({n})',
+          basketInStock: 'Targets in stock ({n})',
+          compareHint: 'Compare price (live ECB rates) and size stock across TR, ES, DE, and UK',
+          compareBtn: 'Compare TR · ES · DE · UK',
+          compareLoading: 'Checking TR, ES, DE, UK stores and live exchange rates…',
+          compareEmpty: 'Click the button above to compare this product across TR, ES, DE, and UK.',
+          compareCheapest: 'Cheapest',
+          compareUnavailable: 'Unavailable in this region',
+          compareFx: '1 € = {eur} TL · 1 £ = {gbp} TL · {time}',
           obUrlLabel: 'Product URL',
           obUrlHint: 'Automatically pulls plain white-background photos, price history, and live sizes.',
           obUrlErr: 'Please enter a valid https://www.zara.com/... product URL.',
@@ -1792,6 +1980,7 @@
           tabSizes: 'Bedenler',
           tabPrices: 'Fiyatlar',
           tabStores: 'Mağazalar',
+          tabCompare: 'Ülkeler',
           tabSchedule: 'Zamanlama',
           tabActivity: 'Hareketler',
           searchPlaceholder: 'Ürün ara…',
@@ -1866,6 +2055,23 @@
           themePlumD: 'Sıcak koyu editoryal',
           themeObsT: 'Monokrom',
           themeObsD: 'Saf siyah monokrom',
+          themePorT: 'Porselen Beyaz',
+          themePorD: 'Aydınlık editoryal',
+          tgClipT: 'Otomatik pano algılama',
+          tgClipD: 'Kopyalanan Zara linkini eklemeyi önerir',
+          clipTitle: 'Panoda Zara linki algılandı — Eklensin mi?',
+          clipAdd: 'Ekle',
+          clipDismiss: 'Yoksay',
+          dragPinHint: 'Sabitlenen sırayı değiştirmek için sürükleyin',
+          basketTracked: 'Takip toplamı ({n})',
+          basketInStock: 'Hedefi stokta ({n})',
+          compareHint: 'Aynı ürün kodunun TR, ES, DE ve UK mağazalarındaki fiyat ve beden stoklarını kıyaslar',
+          compareBtn: 'TR · ES · DE · UK Kıyasla',
+          compareLoading: 'TR, ES, DE, UK mağazaları ve güncel kurlar kontrol ediliyor…',
+          compareEmpty: 'Seçili ürünü TR, ES, DE ve UK mağazalarında kıyaslamak için yukarıdaki tuşa basın.',
+          compareCheapest: 'En Ucuz',
+          compareUnavailable: 'Bu ülkede satışta değil veya alınamadı',
+          compareFx: '1 € = {eur} TL · 1 £ = {gbp} TL · {time}',
           obUrlLabel: 'Ürün bağlantısı',
           obUrlHint: 'Düz beyaz arkaplanlı görseller, fiyat geçmişi ve canlı bedenler otomatik çekilir.',
           obUrlErr: 'Lütfen geçerli bir https://www.zara.com/... ürün linki girin.',
@@ -2130,13 +2336,13 @@
               if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
               var np = ny * w + nx;
               if (mask[np] || chroma[np] > baseChroma || distBgSq[np] > baseDistSq) continue;
-              if (distBgSq[np] <= coreDistSq) {
-                mask[np] = 1; queue[tail++] = np;
-                continue;
-              }
               var ni = np * 4;
               var drs = d[ni] - pr, dgs = d[ni + 1] - pg, dbs = d[ni + 2] - pb;
               var stepSq = 0.299 * drs * drs + 0.587 * dgs * dgs + 0.114 * dbs * dbs;
+              if (distBgSq[np] <= coreDistSq && grad[np] <= 4 && stepSq <= 36) {
+                mask[np] = 1; queue[tail++] = np;
+                continue;
+              }
               if (stepSq <= baseStepSq && grad[np] <= baseGrad) {
                 mask[np] = 1; queue[tail++] = np;
               }
@@ -2145,11 +2351,11 @@
 
           if (!useShadows) return mask;
 
-          var maxDrop = strongMode ? 142 : 85;
-          var sChroma = strongMode ? 18 : 14;
-          var sDrift = strongMode ? 22 : 15;
-          var sStepSq = strongMode ? 169 : 81;
-          var sGrad = strongMode ? 15 : 11;
+          var maxDrop = strongMode ? 125 : 78;
+          var sChroma = strongMode ? 16 : 13;
+          var sDrift = strongMode ? 20 : 14;
+          var sStepSq = strongMode ? 144 : 81;
+          var sGrad = strongMode ? 11 : 9;
 
           head = 0; tail = 0;
           for (var sp = 0; sp < total; sp++) {
@@ -2168,8 +2374,10 @@
               var np2 = ny2 * w + nx2;
               if (mask[np2] || chroma[np2] > sChroma || drift[np2] > sDrift) continue;
               var nl2 = lum[np2], bgl2 = bgLum[np2];
-              if (nl2 < bgl2 - maxDrop || nl2 > bgl2 + 14) continue;
-              if (prevDrop > 24 && nl2 > prevLum + 6) continue;
+              if (nl2 < bgl2 - maxDrop || nl2 > bgl2 + 12) continue;
+              /* Never allow dark floor shadows to climb back up into bright white shoe soles */
+              if (prevDrop > 18 && nl2 > prevLum + 4) continue;
+              if (prevDrop > 22 && ny2 < py2 && nl2 > bgl2 - 28) continue;
               var ni2 = np2 * 4;
               var dr2 = d[ni2] - pr2, dg2 = d[ni2 + 1] - pg2, db2 = d[ni2 + 2] - pb2;
               var stepSq2 = 0.299 * dr2 * dr2 + 0.587 * dg2 * dg2 + 0.114 * db2 * db2;
@@ -2188,7 +2396,7 @@
             while (head < tail) {
               var p3 = queue[head++];
               var dep = depthArr[p3];
-              if (dep >= 8) continue;
+              if (dep >= 6) continue;
               var px3 = p3 % w, py3 = (p3 - px3) / w;
               var pi3 = p3 * 4;
               var pr3 = d[pi3], pg3 = d[pi3 + 1], pb3 = d[pi3 + 2];
@@ -2198,14 +2406,14 @@
                 var ny3 = dir3 === 2 ? py3 - 1 : (dir3 === 3 ? py3 + 1 : py3);
                 if (nx3 < 0 || nx3 >= w || ny3 < 0 || ny3 >= h) continue;
                 var np3 = ny3 * w + nx3;
-                if (mask[np3] || chroma[np3] > 12 || drift[np3] > 14) continue;
+                if (mask[np3] || chroma[np3] > 11 || drift[np3] > 13) continue;
                 var nl3 = lum[np3], bgl3 = bgLum[np3];
-                if (nl3 < bgl3 - 135 || nl3 > bgl3 - 16) continue;
-                if (nl3 > prevL3 + 4) continue;
+                if (nl3 < bgl3 - 115 || nl3 > bgl3 - 18) continue;
+                if (nl3 > prevL3 + 3) continue;
                 var ni3 = np3 * 4;
                 var dr3 = d[ni3] - pr3, dg3 = d[ni3 + 1] - pg3, db3 = d[ni3 + 2] - pb3;
                 var stepSq3 = 0.299 * dr3 * dr3 + 0.587 * dg3 * dg3 + 0.114 * db3 * db3;
-                if (stepSq3 <= 324 && grad[np3] <= 22) {
+                if (stepSq3 <= 225 && grad[np3] <= 16) {
                   mask[np3] = 1; depthArr[np3] = dep + 1; queue[tail++] = np3;
                 }
               }
@@ -2215,11 +2423,11 @@
         }
 
         var isStrong = (mode === 'strong');
-        var bgMask = buildMask(28, 20, 12, 12, true, isStrong);
+        var bgMask = buildMask(24, 18, 11, 10, true, isStrong);
         var fgCount = 0;
         for (var fc = 0; fc < total; fc++) if (!bgMask[fc]) fgCount++;
         if (fgCount < total * 0.04) {
-          bgMask = buildMask(16, 13, 8, 8, true, false);
+          bgMask = buildMask(15, 13, 8, 8, true, false);
           fgCount = 0;
           for (var fc2 = 0; fc2 < total; fc2++) if (!bgMask[fc2]) fgCount++;
           if (fgCount < total * 0.025) bgMask = buildMask(10, 10, 5, 5, false, false);
@@ -2227,42 +2435,49 @@
 
         var visitedHole = new Uint8Array(total);
         var holeQueue = new Int32Array(total);
-        var holeMaxDrop = isStrong ? 115 : 65;
-        var holeChroma = isStrong ? 15 : 12;
-        var holeDrift = isStrong ? 18 : 13;
+        var holeMaxDrop = isStrong ? 28 : 20;
+        var holeChroma = isStrong ? 12 : 10;
+        var holeDrift = isStrong ? 14 : 11;
         for (var hy = 2; hy < h - 2; hy++) {
           for (var hx = 2; hx < w - 2; hx++) {
             var hp = hy * w + hx;
             if (bgMask[hp] || visitedHole[hp]) continue;
-            if (chroma[hp] > holeChroma || drift[hp] > holeDrift || grad[hp] > 10 || lum[hp] < bgLum[hp] - holeMaxDrop) {
+            if (chroma[hp] > holeChroma || drift[hp] > holeDrift || grad[hp] > 6 || lum[hp] < bgLum[hp] - holeMaxDrop) {
               continue;
             }
             var hh = 0, ht = 0;
             visitedHole[hp] = 1; holeQueue[ht++] = hp;
-            var sumGrad = 0, maxHoleLum = 0, borderPixels = 0, darkBorderPixels = 0;
+            var sumGrad = 0, sumHoleLum = 0, sumHoleBgLum = 0, minHoleLum = 255, minHoleY = h;
+            var borderPixels = 0, darkBorderPixels = 0;
             while (hh < ht) {
               var cp2 = holeQueue[hh++];
               var cpx = cp2 % w, cpy = (cp2 - cpx) / w;
               sumGrad += grad[cp2];
-              if (lum[cp2] > maxHoleLum) maxHoleLum = lum[cp2];
+              sumHoleLum += lum[cp2];
+              sumHoleBgLum += bgLum[cp2];
+              if (lum[cp2] < minHoleLum) minHoleLum = lum[cp2];
+              if (cpy < minHoleY) minHoleY = cpy;
               for (var hd = 0; hd < 4; hd++) {
                 var hnx = hd === 0 ? cpx - 1 : (hd === 1 ? cpx + 1 : cpx);
                 var hny = hd === 2 ? cpy - 1 : (hd === 3 ? cpy + 1 : cpy);
                 if (hnx < 0 || hnx >= w || hny < 0 || hny >= h) continue;
                 var hnp = hny * w + hnx;
                 if (bgMask[hnp] || visitedHole[hnp]) continue;
-                if (chroma[hnp] <= holeChroma && drift[hnp] <= holeDrift && grad[hnp] <= 12 && lum[hnp] >= bgLum[hnp] - holeMaxDrop) {
+                if (chroma[hnp] <= holeChroma && drift[hnp] <= holeDrift && grad[hnp] <= 7 && lum[hnp] >= bgLum[hnp] - holeMaxDrop) {
                   visitedHole[hnp] = 1; holeQueue[ht++] = hnp;
                 } else {
                   borderPixels++;
-                  if (distBgSq[hnp] >= 484 || grad[hnp] >= 15) darkBorderPixels++;
+                  if (distBgSq[hnp] >= 625 || grad[hnp] >= 16) darkBorderPixels++;
                 }
               }
             }
-            if (ht >= 20 && ht < total * 0.25 &&
-                (sumGrad / ht) <= 4.5 && borderPixels > 0 &&
-                (darkBorderPixels / borderPixels) >= 0.50 &&
-                (maxHoleLum >= bgLum[hp] - 42 || (darkBorderPixels / borderPixels) >= 0.65)) {
+            var avgHoleLum = sumHoleLum / ht;
+            var avgHoleBg = sumHoleBgLum / ht;
+            var lowerSoleGuard = (minHoleY > h * 0.50 && avgHoleLum < avgHoleBg - 6);
+            if (!lowerSoleGuard && ht >= 24 && ht < total * 0.14 &&
+                (sumGrad / ht) <= 2.8 && borderPixels > 0 &&
+                (darkBorderPixels / borderPixels) >= 0.68 &&
+                avgHoleLum >= avgHoleBg - 14 && minHoleLum >= avgHoleBg - 26) {
               for (var hk = 0; hk < ht; hk++) bgMask[holeQueue[hk]] = 1;
             }
           }
@@ -2625,7 +2840,7 @@
       }
 
       function switchTab(name) {
-        ['sizes', 'prices', 'stores', 'schedule', 'activity'].forEach(function (k) {
+        ['sizes', 'prices', 'stores', 'compare', 'schedule', 'activity'].forEach(function (k) {
           document.getElementById('tab-btn-' + k).classList.toggle('active', k === name);
           var p = document.getElementById('panel-' + k);
           if (k === name) {
@@ -2648,7 +2863,9 @@
       var lastSizesKey = '';
       var lastPricesKey = '';
       var lastStoresKey = '';
+      var lastCompareKey = '';
       var lastLogsKey = '';
+      var draggingPinId = '';
 
       function applyStaticText() {
         document.documentElement.lang = lang();
@@ -2681,11 +2898,14 @@
         document.getElementById('tab-btn-sizes').textContent = t('tabSizes');
         document.getElementById('tab-btn-prices').textContent = t('tabPrices');
         document.getElementById('tab-btn-stores').textContent = t('tabStores');
+        document.getElementById('tab-btn-compare').textContent = t('tabCompare');
         document.getElementById('tab-btn-schedule').textContent = t('tabSchedule');
         document.getElementById('tab-btn-activity').textContent = t('tabActivity');
         document.getElementById('sizes-hint').textContent = t('sizesHint');
         document.getElementById('prices-hint').textContent = t('pricesHint');
         document.getElementById('stores-hint').textContent = t('storesHint');
+        document.getElementById('compare-hint').textContent = t('compareHint');
+        document.getElementById('btn-compare-regions').textContent = t('compareBtn');
         document.getElementById('store-loc-input').placeholder = t('storeLocPh');
         document.getElementById('btn-check-stores').textContent = t('storeSearchBtn');
         document.getElementById('schedule-hint').textContent = t('scheduleHint');
@@ -2707,6 +2927,8 @@
         document.getElementById('ob-theme-plum-d').textContent = t('themePlumD');
         document.getElementById('ob-theme-obs-t').textContent = t('themeObsT');
         document.getElementById('ob-theme-obs-d').textContent = t('themeObsD');
+        document.getElementById('ob-theme-por-t').textContent = t('themePorT');
+        document.getElementById('ob-theme-por-d').textContent = t('themePorD');
         document.getElementById('ob-url-label').textContent = t('obUrlLabel');
         document.getElementById('ob-url-hint').textContent = t('obUrlHint');
         document.getElementById('ob-size-hint').textContent = t('obSizeHint');
@@ -2730,6 +2952,8 @@
         document.getElementById('st-theme-plum-d').textContent = t('themePlumD');
         document.getElementById('st-theme-obs-t').textContent = t('themeObsT');
         document.getElementById('st-theme-obs-d').textContent = t('themeObsD');
+        document.getElementById('st-theme-por-t').textContent = t('themePorT');
+        document.getElementById('st-theme-por-d').textContent = t('themePorD');
         document.getElementById('st-sec-cutout').textContent = t('stCutout');
         document.getElementById('co-btn-orig').textContent = t('coOrig');
         document.getElementById('co-btn-bal').textContent = t('coBal');
@@ -2742,6 +2966,10 @@
         document.getElementById('tg-other-t').textContent = t('tgOtherT'); document.getElementById('tg-other-d').textContent = t('tgOtherD');
         document.getElementById('tg-fs-t').textContent = t('tgFsT'); document.getElementById('tg-fs-d').textContent = t('tgFsD');
         document.getElementById('tg-pd-t').textContent = t('tgPdT'); document.getElementById('tg-pd-d').textContent = t('tgPdD');
+        document.getElementById('tg-clip-t').textContent = t('tgClipT'); document.getElementById('tg-clip-d').textContent = t('tgClipD');
+        document.getElementById('clip-card-title').textContent = t('clipTitle');
+        document.getElementById('btn-clip-add').textContent = t('clipAdd');
+        document.getElementById('btn-clip-dismiss').textContent = t('clipDismiss');
         document.getElementById('tg-sleep-t').textContent = t('tgSleepT'); document.getElementById('tg-sleep-d').textContent = t('tgSleepD');
         document.getElementById('tg-ao-t').textContent = t('tgAoT'); document.getElementById('tg-ao-d').textContent = t('tgAoD');
         document.getElementById('tg-ap-t').textContent = t('tgApT'); document.getElementById('tg-ap-d').textContent = t('tgApD');
@@ -2828,8 +3056,48 @@
         });
         if (wlGroupFilter && tagsSet.indexOf(wlGroupFilter) === -1) wlGroupFilter = '';
 
+        function detectCurrencyFromUrl(u) {
+          var s = (u || '').toLowerCase();
+          if (s.indexOf('zara.com/tr/') !== -1) return 'TRY';
+          if (s.indexOf('zara.com/uk/') !== -1 || s.indexOf('zara.com/gb/') !== -1) return 'GBP';
+          if (s.indexOf('zara.com/us/') !== -1) return 'USD';
+          if (s.indexOf('zara.com/es/') !== -1 || s.indexOf('zara.com/de/') !== -1 || s.indexOf('zara.com/fr/') !== -1 || s.indexOf('zara.com/it/') !== -1 || s.indexOf('zara.com/nl/') !== -1 || s.indexOf('zara.com/pt/') !== -1 || s.indexOf('zara.com/be/') !== -1 || s.indexOf('zara.com/at/') !== -1 || s.indexOf('zara.com/ie/') !== -1) return 'EUR';
+          return 'OTHER';
+        }
+        function formatMinorCurrency(minor, ccy) {
+          var useDot = (ccy === 'TRY' || ccy === 'EUR');
+          var sep = useDot ? '.' : ',';
+          var dec = useDot ? ',' : '.';
+          var whole = Math.floor(minor / 100);
+          var frac = ('0' + (minor % 100)).slice(-2);
+          var st = String(whole);
+          var grouped = '';
+          for (var i = 0; i < st.length; i++) {
+            if (i > 0 && (st.length - i) % 3 === 0) grouped += sep;
+            grouped += st.charAt(i);
+          }
+          var v = grouped + dec + frac;
+          if (ccy === 'TRY') return v + ' TL';
+          if (ccy === 'EUR') return v + ' €';
+          if (ccy === 'GBP') return '£' + v;
+          if (ccy === 'USD') return '$' + v;
+          return v;
+        }
+        function sumBasketText(items) {
+          var byCcy = {};
+          items.forEach(function (it) {
+            if (typeof it.price_minor === 'number' && it.price_minor > 0) {
+              var ccy = detectCurrencyFromUrl(it.url);
+              byCcy[ccy] = (byCcy[ccy] || 0) + it.price_minor;
+            }
+          });
+          var parts = [];
+          Object.keys(byCcy).forEach(function (ccy) { parts.push(formatMinorCurrency(byCcy[ccy], ccy)); });
+          return parts.join(' + ');
+        }
+
         var wlKey = curLang + '|' + sortMode + '|' + wlSearchQuery + '|' + wlGroupFilter + '|' + (state.active_item_id || '') + '|' + wl.map(function (it) {
-          return [it.id, it.brand, it.name, it.custom_name || '', it.group_tag || '', it.pinned ? 1 : 0, it.added_at_epoch || 0, it.price_minor || 0, it.in_stock_count || 0, it.color_name || '', it.price_formatted || '', it.paused ? 1 : 0, it.purchased ? 1 : 0, it.snoozed_remaining_secs ? 1 : 0].join(':');
+          return [it.id, it.brand, it.name, it.custom_name || '', it.group_tag || '', it.pinned ? 1 : 0, it.added_at_epoch || 0, it.price_minor || 0, it.in_stock_count || 0, it.has_target_in_stock ? 1 : 0, it.color_name || '', it.price_formatted || '', it.paused ? 1 : 0, it.purchased ? 1 : 0, it.snoozed_remaining_secs ? 1 : 0].join(':');
         }).join('\n');
         if (wlKey !== lastWatchlistKey) {
           lastWatchlistKey = wlKey;
@@ -2876,6 +3144,7 @@
           filtered.sort(function (a, b) {
             var ia = a.item, ib = b.item;
             if (!!ia.pinned !== !!ib.pinned) return ia.pinned ? -1 : 1;
+            if (ia.pinned && ib.pinned) return a.idx - b.idx;
             if (sortMode === 'price_asc') {
               var pa = (typeof ia.price_minor === 'number' && ia.price_minor > 0) ? ia.price_minor : Number.MAX_SAFE_INTEGER;
               var pb = (typeof ib.price_minor === 'number' && ib.price_minor > 0) ? ib.price_minor : Number.MAX_SAFE_INTEGER;
@@ -2919,7 +3188,49 @@
               var item = entry.item;
               var b = document.createElement('button');
               b.type = 'button';
-              b.className = 'watch-item' + (item.id === state.active_item_id ? ' active' : '');
+              b.className = 'watch-item' + (item.id === state.active_item_id ? ' active' : '') + (item.pinned ? ' pinned-item' : '');
+              if (item.pinned) {
+                b.draggable = true;
+                b.title = t('dragPinHint');
+                b.addEventListener('dragstart', function (e) {
+                  internalDrag = true;
+                  draggingPinId = item.id;
+                  b.classList.add('dragging-pin');
+                  if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', item.id); }
+                });
+                b.addEventListener('dragend', function () {
+                  draggingPinId = '';
+                  internalDrag = false;
+                  b.classList.remove('dragging-pin');
+                  wlBox.querySelectorAll('.drop-before, .drop-after').forEach(function (el) {
+                    el.classList.remove('drop-before', 'drop-after');
+                  });
+                });
+                b.addEventListener('dragover', function (e) {
+                  if (!draggingPinId || draggingPinId === item.id) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  var rect = b.getBoundingClientRect();
+                  var after = (e.clientY - rect.top) > rect.height / 2;
+                  b.classList.toggle('drop-before', !after);
+                  b.classList.toggle('drop-after', after);
+                });
+                b.addEventListener('dragleave', function () {
+                  b.classList.remove('drop-before', 'drop-after');
+                });
+                b.addEventListener('drop', function (e) {
+                  if (!draggingPinId || draggingPinId === item.id) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  var rect = b.getBoundingClientRect();
+                  var after = (e.clientY - rect.top) > rect.height / 2;
+                  var srcId = draggingPinId;
+                  draggingPinId = '';
+                  internalDrag = false;
+                  b.classList.remove('drop-before', 'drop-after');
+                  send({ cmd: 'reorder_pinned_item', source_id: srcId, target_id: item.id, after: after });
+                });
+              }
               b.addEventListener('click', function () {
                 currentGalleryIdx = 0;
                 currentImageKey = '';
@@ -2930,6 +3241,12 @@
               top.className = 'watch-item-top';
               var leftB = document.createElement('span');
               leftB.className = 'watch-item-badges';
+              if (item.pinned) {
+                var gp = document.createElement('span');
+                gp.className = 'pin-grip';
+                gp.textContent = '⋮⋮';
+                leftB.appendChild(gp);
+              }
               var br = document.createElement('span');
               br.className = 'watch-brand';
               br.textContent = item.brand;
@@ -2964,6 +3281,26 @@
               b.appendChild(top); b.appendChild(nm); b.appendChild(mt);
               wlBox.appendChild(b);
             });
+          }
+
+          var sumBox = document.getElementById('watchlist-summary');
+          var activeItems = wl.filter(function (it) { return !it.purchased && typeof it.price_minor === 'number' && it.price_minor > 0; });
+          var inStockTargetItems = activeItems.filter(function (it) { return !!it.has_target_in_stock; });
+          sumBox.innerHTML = '';
+          if (activeItems.length > 0) {
+            sumBox.hidden = false;
+            var r1 = document.createElement('div'); r1.className = 'summary-row';
+            var l1 = document.createElement('span'); l1.textContent = t('basketTracked').replace('{n}', activeItems.length);
+            var v1 = document.createElement('span'); v1.textContent = sumBasketText(activeItems);
+            r1.appendChild(l1); r1.appendChild(v1); sumBox.appendChild(r1);
+            if (inStockTargetItems.length > 0) {
+              var r2 = document.createElement('div'); r2.className = 'summary-row';
+              var l2 = document.createElement('span'); l2.textContent = t('basketInStock').replace('{n}', inStockTargetItems.length);
+              var v2 = document.createElement('span'); v2.style.color = 'var(--in-stock)'; v2.textContent = sumBasketText(inStockTargetItems);
+              r2.appendChild(l2); r2.appendChild(v2); sumBox.appendChild(r2);
+            }
+          } else {
+            sumBox.hidden = true;
           }
         }
 
@@ -3249,6 +3586,83 @@
           }
         }
 
+        // Region & Currency Compare Tab
+        document.getElementById('btn-compare-regions').disabled = !hasActive || !!state.region_compare_loading;
+        var cmpRes = state.region_compare_result || null;
+        var cmpKey = curLang + '|' + (state.active_item_id || '') + '|' + (state.region_compare_loading ? 1 : 0) + '|' + targets.join(',') + '|' + (cmpRes ? (cmpRes.checked_at + ':' + (cmpRes.regions || []).map(function (r) { return r.code + ':' + r.price_formatted + ':' + (r.is_cheapest ? 1 : 0) + ':' + r.in_stock_count; }).join(',')) : 'none');
+        if (cmpKey !== lastCompareKey) {
+          lastCompareKey = cmpKey;
+          var fxEl = document.getElementById('compare-fx-info');
+          var cBox = document.getElementById('compare-results');
+          cBox.innerHTML = '';
+          if (state.region_compare_loading) {
+            fxEl.textContent = '';
+            var cld = document.createElement('div'); cld.className = 'empty-box'; cld.textContent = t('compareLoading');
+            cBox.appendChild(cld);
+          } else if (!cmpRes) {
+            fxEl.textContent = '';
+            var cep = document.createElement('div'); cep.className = 'empty-box'; cep.textContent = t('compareEmpty');
+            cBox.appendChild(cep);
+          } else {
+            if (cmpRes.rates && cmpRes.rates.eur_to_try && cmpRes.rates.gbp_to_try) {
+              fxEl.textContent = t('compareFx')
+                .replace('{eur}', cmpRes.rates.eur_to_try.toFixed(2))
+                .replace('{gbp}', cmpRes.rates.gbp_to_try.toFixed(2))
+                .replace('{time}', cmpRes.checked_at);
+            } else {
+              fxEl.textContent = cmpRes.checked_at || '';
+            }
+            var cList = document.createElement('div');
+            cList.className = 'compare-list';
+            (cmpRes.regions || []).forEach(function (reg) {
+              var card = document.createElement('div');
+              card.className = 'compare-card' + (reg.is_cheapest ? ' cheapest' : '');
+              var topR = document.createElement('div'); topR.className = 'compare-card-top';
+              var leftC = document.createElement('div'); leftC.className = 'compare-country';
+              var cd = document.createElement('span'); cd.className = 'compare-code'; cd.textContent = reg.code;
+              var lb = document.createElement('span'); lb.textContent = reg.label;
+              leftC.appendChild(cd); leftC.appendChild(lb);
+              if (reg.is_cheapest) {
+                var chp = document.createElement('span'); chp.className = 'target-pill'; chp.textContent = t('compareCheapest');
+                leftC.appendChild(chp);
+              }
+              var rightP = document.createElement('div'); rightP.className = 'compare-price-col tabular';
+              var lp = document.createElement('div'); lp.className = 'compare-local-price'; lp.textContent = reg.available ? reg.price_formatted : '—';
+              rightP.appendChild(lp);
+              if (reg.try_equivalent_formatted) {
+                var tp = document.createElement('div'); tp.className = 'compare-try-price'; tp.textContent = '≈ ' + reg.try_equivalent_formatted;
+                rightP.appendChild(tp);
+              }
+              topR.appendChild(leftC); topR.appendChild(rightP);
+              card.appendChild(topR);
+              if (reg.available && reg.sizes && reg.sizes.length) {
+                var szRow = document.createElement('div'); szRow.className = 'compare-sizes';
+                reg.sizes.forEach(function (sz) {
+                  var isT = targets.indexOf(sz.name.trim().toUpperCase()) !== -1;
+                  var sp = document.createElement('span');
+                  sp.className = 'compare-pill ' + (sz.status_key || 'unknown') + (isT ? ' is-target' : '');
+                  sp.textContent = sz.name + ' · ' + t('status_' + (sz.status_key || 'unknown'));
+                  szRow.appendChild(sp);
+                });
+                card.appendChild(szRow);
+              } else {
+                var er = document.createElement('div'); er.className = 'store-addr'; er.textContent = reg.error || t('compareUnavailable');
+                card.appendChild(er);
+              }
+              if (reg.url) {
+                var ftR = document.createElement('div'); ftR.className = 'store-card-foot';
+                var ob = document.createElement('button'); ob.type = 'button'; ob.className = 'btn btn-secondary btn-sm';
+                ob.textContent = t('storeOpenZara');
+                ob.addEventListener('click', function () { send({ cmd: 'open_external_url', url: reg.url }); });
+                ftR.appendChild(ob);
+                card.appendChild(ftR);
+              }
+              cList.appendChild(card);
+            });
+            cBox.appendChild(cList);
+          }
+        }
+
         // Schedule & Diagnostics
         document.querySelectorAll('#interval-pills button').forEach(function (b) {
           b.classList.toggle('active', parseInt(b.getAttribute('data-sec'), 10) === state.base_interval_secs);
@@ -3306,11 +3720,15 @@
           updCard.hidden = true;
         }
 
-        var activeTheme = (state.theme === 'obsidian') ? 'obsidian' : 'plum';
+        var activeTheme = (state.theme === 'obsidian' || state.theme === 'porcelain') ? state.theme : 'plum';
         if (activeTheme !== lastAppliedTheme) {
           lastAppliedTheme = activeTheme;
-          if (activeTheme === 'obsidian') document.documentElement.setAttribute('data-theme', 'obsidian');
-          else document.documentElement.removeAttribute('data-theme');
+          if (activeTheme === 'obsidian' || activeTheme === 'porcelain') {
+            document.documentElement.setAttribute('data-theme', activeTheme);
+          } else {
+            document.documentElement.removeAttribute('data-theme');
+          }
+          try { localStorage.setItem('zara_theme', activeTheme); } catch (_) {}
           syncBrandLogos(activeTheme);
           document.querySelectorAll('[data-theme-choice]').forEach(function (el) {
             el.classList.toggle('selected', el.getAttribute('data-theme-choice') === activeTheme);
@@ -3324,6 +3742,14 @@
         document.getElementById('sw-othersizes').classList.toggle('on', state.notify_other_sizes !== false);
         document.getElementById('sw-fullscreen').classList.toggle('on', state.fullscreen_red_alert !== false);
         document.getElementById('sw-pricedrop').classList.toggle('on', !!state.notify_price_drop);
+        document.getElementById('sw-clipboard').classList.toggle('on', state.clipboard_watcher !== false);
+        var clipCard = document.getElementById('clipboard-card');
+        if (state.clipboard_suggestion) {
+          document.getElementById('clip-card-url').textContent = state.clipboard_suggestion;
+          clipCard.hidden = false;
+        } else {
+          clipCard.hidden = true;
+        }
         document.getElementById('sw-sleep').classList.toggle('on', !!state.prevent_sleep);
         document.getElementById('sw-autoopen').classList.toggle('on', !!state.auto_open_on_target);
         document.getElementById('sw-autopause').classList.toggle('on', !!state.auto_pause_on_target);
@@ -3669,6 +4095,17 @@
         });
       });
       document.getElementById('tg-pricedrop').addEventListener('click', function () { send({ cmd: 'toggle_notify_price_drop' }); });
+      document.getElementById('tg-clipboard').addEventListener('click', function () { send({ cmd: 'toggle_clipboard_watcher' }); });
+      document.getElementById('btn-clip-add').addEventListener('click', function () {
+        currentGalleryIdx = 0; currentImageKey = '';
+        send({ cmd: 'accept_clipboard_suggestion' });
+      });
+      document.getElementById('btn-clip-dismiss').addEventListener('click', function () {
+        send({ cmd: 'dismiss_clipboard_suggestion' });
+      });
+      document.getElementById('btn-compare-regions').addEventListener('click', function () {
+        send({ cmd: 'compare_regions' });
+      });
       document.getElementById('tg-sleep').addEventListener('click', function () { send({ cmd: 'toggle_prevent_sleep' }); });
       document.getElementById('tg-autoopen').addEventListener('click', function () { send({ cmd: 'toggle_auto_open_on_target' }); });
       document.getElementById('tg-autopause').addEventListener('click', function () { send({ cmd: 'toggle_auto_pause_on_target' }); });
@@ -3676,7 +4113,9 @@
       function syncBrandLogos(theme) {
         var logoSrc = (theme === 'obsidian')
           ? 'http://zaraapp.localhost/logo-mono.png'
-          : 'http://zaraapp.localhost/logo.png';
+          : (theme === 'porcelain'
+            ? 'http://zaraapp.localhost/logo-white.png'
+            : 'http://zaraapp.localhost/logo.png');
         document.querySelectorAll('img[src*="zaraapp.localhost/logo"]').forEach(function (img) {
           if (img.getAttribute('src') !== logoSrc) img.setAttribute('src', logoSrc);
         });
@@ -3686,8 +4125,12 @@
         btn.addEventListener('click', function () {
           var chosen = btn.getAttribute('data-theme-choice') || 'plum';
           lastAppliedTheme = chosen;
-          if (chosen === 'obsidian') document.documentElement.setAttribute('data-theme', 'obsidian');
-          else document.documentElement.removeAttribute('data-theme');
+          if (chosen === 'obsidian' || chosen === 'porcelain') {
+            document.documentElement.setAttribute('data-theme', chosen);
+          } else {
+            document.documentElement.removeAttribute('data-theme');
+          }
+          try { localStorage.setItem('zara_theme', chosen); } catch (_) {}
           syncBrandLogos(chosen);
           document.querySelectorAll('[data-theme-choice]').forEach(function (el) {
             el.classList.toggle('selected', el.getAttribute('data-theme-choice') === chosen);
@@ -3818,6 +4261,12 @@
 
       window.__APP_UPDATE__ = renderState;
       if (window.__INITIAL_STATE__) {
+        try {
+          var savedTheme = localStorage.getItem('zara_theme');
+          if (savedTheme === 'plum' || savedTheme === 'obsidian' || savedTheme === 'porcelain') {
+            window.__INITIAL_STATE__.theme = savedTheme;
+          }
+        } catch (_) {}
         renderState(window.__INITIAL_STATE__);
       }
       send({ cmd: 'ready' });

@@ -125,6 +125,7 @@ pub struct AppConfig {
     pub onboarding_completed: bool,
     pub base_interval_secs: u64,
     pub sound_muted: bool,
+    pub clipboard_watcher: bool,
     pub dnd_enabled: bool,
     pub dnd_start: String,
     pub dnd_end: String,
@@ -162,6 +163,7 @@ impl Default for AppConfig {
             onboarding_completed: false,
             base_interval_secs: RECOMMENDED_INTERVAL_SECS,
             sound_muted: false,
+            clipboard_watcher: true,
             dnd_enabled: false,
             dnd_start: "01:00".to_string(),
             dnd_end: "08:00".to_string(),
@@ -216,6 +218,14 @@ pub fn normalize_language(raw: &str) -> String {
         "tr" | "tr-tr" | "turkish" => "tr".to_string(),
         "en" | "en-us" | "en-gb" | "english" => "en".to_string(),
         _ => detect_system_language().to_string(),
+    }
+}
+
+pub fn normalize_theme(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "obsidian" => "obsidian".to_string(),
+        "porcelain" => "porcelain".to_string(),
+        _ => "plum".to_string(),
     }
 }
 
@@ -312,11 +322,7 @@ impl AppConfig {
 
         self.target_sizes = normalize_target_sizes(&self.target_sizes);
         self.language = normalize_language(&self.language);
-        self.theme = if self.theme.trim().eq_ignore_ascii_case("obsidian") {
-            "obsidian".to_string()
-        } else {
-            "plum".to_string()
-        };
+        self.theme = normalize_theme(&self.theme);
         self.cutout_mode = match self.cutout_mode.trim().to_ascii_lowercase().as_str() {
             "original" => "original".to_string(),
             "balanced" => "balanced".to_string(),

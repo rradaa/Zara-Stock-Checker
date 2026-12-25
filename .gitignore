@@ -19,3 +19,6 @@ update.ps1
 Thumbs.db
 .vscode/
 .idea/
+
+# AI agent instructions
+AGENTS.md

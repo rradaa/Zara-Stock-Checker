@@ -2,7 +2,7 @@
   <img src="assets/app-logo.png" width="108" alt="Zara Stock Checker logo" />
 </p>
 
-<h1 align="center">Zara Stock Checker v1.0.5</h1>
+<h1 align="center">Zara Stock Checker v1.0.6</h1>
 
 <p align="center">
   Unofficial desktop stock monitor for <strong>Zara</strong> built with <strong>Rust + WebView2</strong>.<br />

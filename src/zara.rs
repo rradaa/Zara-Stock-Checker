@@ -267,15 +267,27 @@ pub fn parse_akamai_meta_refresh(html: &str) -> Option<(u64, String)> {
         if !equiv_re.is_match(tag) {
             continue;
         }
-        let content = content_double_re
+        let Some(content) = content_double_re
             .captures(tag)
             .or_else(|| content_single_re.captures(tag))
-            .and_then(|c| c.get(1).map(|m| m.as_str()))?;
+            .and_then(|c| c.get(1).map(|m| m.as_str()))
+        else {
+            continue;
+        };
 
-        let caps = parse_re.captures(content)?;
-        let delay_secs = caps.get(1)?.as_str().parse::<u64>().ok()?;
-        let raw_url = caps
-            .get(2)?
+        let Some(caps) = parse_re.captures(content) else {
+            continue;
+        };
+        let Some(delay_secs) = caps
+            .get(1)
+            .and_then(|m| m.as_str().parse::<u64>().ok())
+        else {
+            continue;
+        };
+        let Some(raw_url_match) = caps.get(2) else {
+            continue;
+        };
+        let raw_url = raw_url_match
             .as_str()
             .trim()
             .trim_matches(|c| c == '"' || c == '\'')
@@ -839,9 +851,19 @@ pub fn extract_store_id(json_str: &str, product_url: &str) -> Option<String> {
         Regex::new(r#"["']?storeId["']?\s*[:=]\s*["']?(\d{4,10})["']?"#)
             .expect("valid storeId regex")
     });
-    if let Some(caps) = re.captures(json_str) {
-        if let Some(m) = caps.get(1) {
-            return Some(m.as_str().to_string());
+    for (idx, _) in json_str.match_indices("storeId") {
+        let mut safe_start = idx.saturating_sub(1);
+        while safe_start > 0 && !json_str.is_char_boundary(safe_start) {
+            safe_start -= 1;
+        }
+        let mut end = (idx + 32).min(json_str.len());
+        while end < json_str.len() && !json_str.is_char_boundary(end) {
+            end += 1;
+        }
+        if let Some(caps) = re.captures(&json_str[safe_start..end]) {
+            if let Some(m) = caps.get(1) {
+                return Some(m.as_str().to_string());
+            }
         }
     }
     let lower = product_url.to_ascii_lowercase();
@@ -1358,6 +1380,10 @@ impl ZaraClient {
                     .await
                     .map_err(|e| FetchError::ChallengeFailed(e.to_string()))?;
 
+                if r_status == 404 || r_status == 410 {
+                    return Err(FetchError::ProductNotFound(r_status));
+                }
+
                 if r_status == 403 || r_status == 429 || r_status == 503 {
                     return Err(FetchError::RateLimitedOrBlocked {
                         status: r_status,
@@ -1486,7 +1512,7 @@ impl ZaraClient {
         let resp = self
             .client
             .get(geo_url)
-            .header(header::USER_AGENT, "ZaraStockChecker/1.0.5 (desktop-app)")
+            .header(header::USER_AGENT, "ZaraStockChecker/1.0.6 (desktop-app)")
             .timeout(Duration::from_secs(10))
             .send()
             .await
@@ -1628,6 +1654,539 @@ impl ZaraClient {
             notice,
         })
     }
+
+    pub async fn fetch_region_comparison(
+        &self,
+        item_id: &str,
+        snapshot: &ProductSnapshot,
+        target_sizes: &[String],
+        lang: &str,
+    ) -> RegionCompareResult {
+        const REGIONS: &[(&str, &str, &str, &str)] = &[
+            ("TR", "tr", "tr", "TRY"),
+            ("ES", "es", "es", "EUR"),
+            ("DE", "de", "de", "EUR"),
+            ("UK", "uk", "en", "GBP"),
+        ];
+
+        let (current_cc, _) = extract_country_and_locale(&snapshot.product_url);
+        let fx_fut = fetch_fx_rates_to_try(&self.client);
+        let regions_fut = async {
+            let mut entries = Vec::with_capacity(REGIONS.len());
+            for &(code, cc, loc, ccy) in REGIONS {
+                let is_current = current_cc.eq_ignore_ascii_case(code)
+                    || (code == "UK" && current_cc.eq_ignore_ascii_case("GB"));
+                let url = if is_current {
+                    snapshot.product_url.clone()
+                } else {
+                    match build_regional_product_url(&snapshot.product_url, cc, loc) {
+                        Ok(u) => u,
+                        Err(e) => {
+                            entries.push((code, ccy, String::new(), is_current, Err(e)));
+                            continue;
+                        }
+                    }
+                };
+                if is_current {
+                    entries.push((code, ccy, url, true, Ok(snapshot.clone())));
+                } else {
+                    let res = fetch_regional_product_with_fallback(
+                        &url,
+                        cc,
+                        loc,
+                        &snapshot.display_reference,
+                    )
+                    .await;
+                    let resolved_url = res
+                        .as_ref()
+                        .map(|s| s.product_url.clone())
+                        .unwrap_or_else(|_| url.clone());
+                    entries.push((code, ccy, resolved_url, false, res));
+                    tokio::time::sleep(Duration::from_millis(160)).await;
+                }
+            }
+            entries
+        };
+
+        let (rates, fetched) = tokio::join!(fx_fut, regions_fut);
+
+        let mut regions = Vec::with_capacity(fetched.len());
+        let mut min_try_minor: Option<u64> = None;
+
+        for (code, ccy, url, is_current, res) in fetched {
+            let label = match code {
+                "TR" => "Türkiye",
+                "ES" => "España",
+                "DE" => "Deutschland",
+                "UK" => "United Kingdom",
+                _ => code,
+            }
+            .to_string();
+
+            match res {
+                Ok(snap) => {
+                    let try_equivalent_minor = match ccy {
+                        "TRY" => snap.price_minor,
+                        "EUR" => match (snap.price_minor, rates.eur_to_try) {
+                            (Some(m), Some(r)) => Some(((m as f64) * r).round() as u64),
+                            _ => None,
+                        },
+                        "GBP" => match (snap.price_minor, rates.gbp_to_try) {
+                            (Some(m), Some(r)) => Some(((m as f64) * r).round() as u64),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    if let Some(tm) = try_equivalent_minor {
+                        if tm > 0 {
+                            min_try_minor = Some(min_try_minor.map_or(tm, |m| m.min(tm)));
+                        }
+                    }
+                    let try_equivalent_formatted = (ccy != "TRY")
+                        .then(|| try_equivalent_minor.map(|m| format_price_try(Some(m))))
+                        .flatten();
+                    let in_stock_count = snap.sizes.iter().filter(|s| s.is_available).count();
+                    let target_in_stock = if target_sizes.is_empty() {
+                        in_stock_count > 0
+                    } else {
+                        snap.sizes.iter().any(|sz| {
+                            sz.is_available
+                                && target_sizes
+                                    .iter()
+                                    .any(|t| t.trim().eq_ignore_ascii_case(sz.name.trim()))
+                        })
+                    };
+                    regions.push(RegionOffer {
+                        code: code.to_string(),
+                        label,
+                        currency: ccy.to_string(),
+                        url,
+                        available: true,
+                        price_minor: snap.price_minor,
+                        price_formatted: snap.price_formatted,
+                        try_equivalent_minor,
+                        try_equivalent_formatted,
+                        is_cheapest: false,
+                        is_current,
+                        in_stock_count,
+                        target_in_stock,
+                        sizes: snap.sizes,
+                        error: None,
+                    });
+                }
+                Err(err) => {
+                    regions.push(RegionOffer {
+                        code: code.to_string(),
+                        label,
+                        currency: ccy.to_string(),
+                        url,
+                        available: false,
+                        price_minor: None,
+                        price_formatted: "—".to_string(),
+                        try_equivalent_minor: None,
+                        try_equivalent_formatted: None,
+                        is_cheapest: false,
+                        is_current,
+                        in_stock_count: 0,
+                        target_in_stock: false,
+                        sizes: Vec::new(),
+                        error: Some(err.display_localized(lang)),
+                    });
+                }
+            }
+        }
+
+        if let Some(min_try) = min_try_minor {
+            let priced_count = regions
+                .iter()
+                .filter(|r| r.try_equivalent_minor.is_some())
+                .count();
+            if priced_count >= 2 {
+                for r in &mut regions {
+                    if r.try_equivalent_minor == Some(min_try) {
+                        r.is_cheapest = true;
+                    }
+                }
+            }
+        }
+
+        RegionCompareResult {
+            item_id: item_id.to_string(),
+            checked_at: Local::now().format("%H:%M:%S").to_string(),
+            rates,
+            regions,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RegionRateInfo {
+    pub eur_to_try: Option<f64>,
+    pub gbp_to_try: Option<f64>,
+    pub date: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RegionOffer {
+    pub code: String,
+    pub label: String,
+    pub currency: String,
+    pub url: String,
+    pub available: bool,
+    pub price_minor: Option<u64>,
+    pub price_formatted: String,
+    pub try_equivalent_minor: Option<u64>,
+    pub try_equivalent_formatted: Option<String>,
+    pub is_cheapest: bool,
+    pub is_current: bool,
+    pub in_stock_count: usize,
+    pub target_in_stock: bool,
+    pub sizes: Vec<SizeInfo>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RegionCompareResult {
+    pub item_id: String,
+    pub checked_at: String,
+    pub rates: RegionRateInfo,
+    pub regions: Vec<RegionOffer>,
+}
+
+pub fn build_regional_product_url(
+    product_url: &str,
+    country_code: &str,
+    locale_lang: &str,
+) -> Result<String, FetchError> {
+    let mut url = Url::parse(product_url.trim()).map_err(|e| FetchError::InvalidUrl(e.to_string()))?;
+    let segs: Vec<String> = url
+        .path()
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .collect();
+    let rest_start = if segs.len() >= 2 && segs[0].len() == 2 && segs[1].len() == 2 {
+        2
+    } else {
+        0
+    };
+    let rest = segs[rest_start..].join("/");
+    if rest.is_empty() {
+        return Err(FetchError::InvalidUrl("Missing product path".to_string()));
+    }
+    let new_path = format!(
+        "/{}/{}/{}",
+        country_code.trim().to_ascii_lowercase(),
+        locale_lang.trim().to_ascii_lowercase(),
+        rest
+    );
+    url.set_path(&new_path);
+
+    let pairs: Vec<(String, String)> = url
+        .query_pairs()
+        .filter(|(k, _)| k != "ajax" && k != "_")
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    {
+        let mut qp = url.query_pairs_mut();
+        qp.clear();
+        for (k, v) in pairs {
+            qp.append_pair(&k, &v);
+        }
+    }
+    Ok(url.to_string())
+}
+
+pub async fn fetch_fx_rates_to_try(client: &Client) -> RegionRateInfo {
+    let endpoints = [
+        "https://api.frankfurter.dev/v1/latest?base=EUR&symbols=TRY,GBP",
+        "https://api.frankfurter.app/latest?from=EUR&to=TRY,GBP",
+    ];
+    for ep in endpoints {
+        let Ok(resp) = client.get(ep).timeout(Duration::from_secs(6)).send().await else {
+            continue;
+        };
+        if !resp.status().is_success() {
+            continue;
+        }
+        let Ok(val) = resp.json::<serde_json::Value>().await else {
+            continue;
+        };
+        let eur_to_try = val
+            .get("rates")
+            .and_then(|r| r.get("TRY"))
+            .and_then(|v| v.as_f64())
+            .filter(|&x| x > 0.0);
+        let eur_to_gbp = val
+            .get("rates")
+            .and_then(|r| r.get("GBP"))
+            .and_then(|v| v.as_f64())
+            .filter(|&x| x > 0.0);
+        let gbp_to_try = match (eur_to_try, eur_to_gbp) {
+            (Some(t), Some(g)) => Some(t / g),
+            _ => None,
+        };
+        let date = val
+            .get("date")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+        if eur_to_try.is_some() {
+            return RegionRateInfo {
+                eur_to_try,
+                gbp_to_try,
+                date,
+            };
+        }
+    }
+    RegionRateInfo::default()
+}
+
+pub fn extract_pcode_from_url(product_url: &str) -> Option<String> {
+    static PCODE_RE: OnceLock<Regex> = OnceLock::new();
+    let re = PCODE_RE.get_or_init(|| {
+        Regex::new(r"(?i)-p(\d{6,10})\.html").expect("valid pcode regex")
+    });
+    let caps = re.captures(product_url)?;
+    Some(caps.get(1)?.as_str().to_string())
+}
+
+pub fn extract_json_redirect_url(json_str: &str, base_url: &str) -> Option<String> {
+    let val: serde_json::Value = serde_json::from_str(json_str).ok()?;
+    let candidates = [
+        val.get("redirectUrl"),
+        val.get("redirect"),
+        val.get("location"),
+        val.get("targetUrl"),
+        val.get("canonicalUrl"),
+    ];
+    let base = Url::parse(base_url).ok()?;
+    for cand in candidates.into_iter().flatten() {
+        let Some(raw) = cand.as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        if let Ok(joined) = base.join(raw) {
+            if detect_inditex_brand(joined.as_str()) == Some("Zara") {
+                return Some(joined.to_string());
+            }
+        }
+    }
+    None
+}
+
+async fn fetch_regional_raw_ajax(
+    client: &Client,
+    product_url: &str,
+) -> Result<Result<ProductSnapshot, String>, FetchError> {
+    let now_ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let ajax_url = build_ajax_url(product_url, Some(now_ts))?;
+    let origin = format!(
+        "{}://{}",
+        ajax_url.scheme(),
+        ajax_url.host_str().unwrap_or("www.zara.com")
+    );
+
+    for attempt in 0..=1 {
+        let resp = client
+            .get(ajax_url.clone())
+            .header(
+                header::ACCEPT,
+                "application/json, text/html, application/xhtml+xml;q=0.9, */*;q=0.8",
+            )
+            .header(header::CACHE_CONTROL, "no-cache")
+            .header(header::REFERER, product_url)
+            .header("Sec-Fetch-Dest", "empty")
+            .header("Sec-Fetch-Mode", "cors")
+            .header("Sec-Fetch-Site", "same-origin")
+            .send()
+            .await
+            .map_err(|e| FetchError::Network(e.to_string()))?;
+
+        let status = resp.status().as_u16();
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| FetchError::Network(e.to_string()))?;
+
+        if status == 404 || status == 410 {
+            return Err(FetchError::ProductNotFound(status));
+        }
+        if status == 403 || status == 429 || status == 503 {
+            return Err(FetchError::RateLimitedOrBlocked {
+                status,
+                detail: "Erişim kısıtlandı".to_string(),
+            });
+        }
+        if status >= 400 {
+            return Err(FetchError::Network(format!("HTTP {status}")));
+        }
+
+        let trimmed = body.trim_start();
+        if trimmed.starts_with('{') {
+            return match parse_product_json(trimmed, product_url) {
+                Ok(snap) => Ok(Ok(snap)),
+                Err(_) => Ok(Err(trimmed.to_string())),
+            };
+        }
+
+        if let Some(challenge) = parse_akamai_interstitial(&body) {
+            if attempt >= 1 {
+                return Err(FetchError::ChallengeFailed("Akamai challenge".to_string()));
+            }
+            let verify_url = format!("{origin}/_sec/verify?provider=interstitial");
+            let payload = serde_json::json!({
+                "bm-verify": challenge.bm_verify,
+                "pow": challenge.pow,
+            });
+            let verify_resp = client
+                .post(&verify_url)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ORIGIN, &origin)
+                .header(header::REFERER, ajax_url.as_str())
+                .json(&payload)
+                .send()
+                .await
+                .map_err(|e| FetchError::ChallengeFailed(e.to_string()))?;
+            if !verify_resp.status().is_success() {
+                return Err(FetchError::RateLimitedOrBlocked {
+                    status: verify_resp.status().as_u16(),
+                    detail: "Güvenlik doğrulaması reddedildi".to_string(),
+                });
+            }
+            let _ = verify_resp.bytes().await;
+            tokio::time::sleep(Duration::from_millis(280)).await;
+            continue;
+        }
+
+        return Err(FetchError::ParseError("JSON dışı yanıt".to_string()));
+    }
+
+    Err(FetchError::ChallengeFailed("Doğrulama başarısız".to_string()))
+}
+
+async fn fetch_regional_product_with_fallback(
+    initial_url: &str,
+    country_code: &str,
+    locale_lang: &str,
+    display_reference: &str,
+) -> Result<ProductSnapshot, FetchError> {
+    let region_client = ZaraClient::new()?;
+    let mut candidates = vec![initial_url.to_string()];
+
+    if let Some(pcode) = extract_pcode_from_url(initial_url) {
+        if let Some(v1) = extract_v1_param(initial_url) {
+            let slugless_v1 = format!(
+                "https://www.zara.com/{country_code}/{locale_lang}/-p{pcode}.html?v1={v1}"
+            );
+            if !candidates.contains(&slugless_v1) {
+                candidates.push(slugless_v1);
+            }
+        }
+        let slugless = format!(
+            "https://www.zara.com/{country_code}/{locale_lang}/-p{pcode}.html"
+        );
+        if !candidates.contains(&slugless) {
+            candidates.push(slugless);
+        }
+    }
+
+    let mut tried = Vec::new();
+    let mut idx = 0usize;
+    let mut last_err = FetchError::ParseError(
+        "Ürün bu ülkede farklı katalogda veya şu an erişilemiyor".to_string(),
+    );
+
+    while idx < candidates.len() && tried.len() < 4 {
+        let candidate = candidates[idx].clone();
+        idx += 1;
+        if tried.contains(&candidate) {
+            continue;
+        }
+        tried.push(candidate.clone());
+
+        match fetch_regional_raw_ajax(&region_client.client, &candidate).await {
+            Ok(Ok(snap)) => return Ok(snap),
+            Ok(Err(raw_json)) => {
+                if let Some(redir) = extract_json_redirect_url(&raw_json, &candidate) {
+                    if !tried.contains(&redir) && !candidates.contains(&redir) {
+                        candidates.insert(idx, redir);
+                    }
+                }
+            }
+            Err(e @ FetchError::RateLimitedOrBlocked { .. }) => return Err(e),
+            Err(e) => {
+                last_err = e;
+            }
+        }
+    }
+
+    // Son care: urun referans koduyla ulke magazasinda ara ve bulunan ilk urun URL'sini dene
+    let clean_ref = display_reference.trim();
+    if !clean_ref.is_empty() && clean_ref != "—" {
+        if let Ok(mut search_url) = Url::parse(&format!(
+            "https://www.zara.com/{country_code}/{locale_lang}/search/products"
+        )) {
+            search_url
+                .query_pairs_mut()
+                .append_pair("searchTerm", clean_ref)
+                .append_pair("ajax", "true");
+            if let Ok(raw) = region_client
+                .get_json_with_akamai(
+                    &search_url,
+                    &format!("https://www.zara.com/{country_code}/{locale_lang}/"),
+                )
+                .await
+            {
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    if let Some(prod_url) = find_first_product_url_in_search(&val, country_code, locale_lang) {
+                        if let Ok(Ok(snap)) = fetch_regional_raw_ajax(&region_client.client, &prod_url).await {
+                            return Ok(snap);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Err(last_err)
+}
+
+fn find_first_product_url_in_search(
+    val: &serde_json::Value,
+    country_code: &str,
+    locale_lang: &str,
+) -> Option<String> {
+    let groups = val.get("productGroups").and_then(|v| v.as_array())?;
+    for g in groups {
+        let Some(elements) = g.get("elements").and_then(|v| v.as_array()) else {
+            continue;
+        };
+        for el in elements {
+            let Some(comps) = el.get("commercialComponents").and_then(|v| v.as_array()) else {
+                continue;
+            };
+            for c in comps {
+                let seo = c.get("seo")?;
+                let keyword = seo.get("keyword").and_then(|v| v.as_str())?;
+                let seo_id = seo.get("seoProductId").and_then(|v| v.as_str())?;
+                let disc = seo
+                    .get("discernProductId")
+                    .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())));
+                if !keyword.is_empty() && !seo_id.is_empty() {
+                    let mut u = format!(
+                        "https://www.zara.com/{country_code}/{locale_lang}/{keyword}-p{seo_id}.html"
+                    );
+                    if let Some(v1) = disc {
+                        u.push_str(&format!("?v1={v1}"));
+                    }
+                    return Some(u);
+                }
+            }
+        }
+    }
+    None
 }
 
 #[derive(Debug, Deserialize)]
@@ -1692,6 +2251,41 @@ struct ZaraSize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extracts_pcode_and_json_redirect_urls() {
+        assert_eq!(
+            extract_pcode_from_url("https://www.zara.com/tr/tr/ceket-p04341741.html?v1=609450316")
+                .as_deref(),
+            Some("04341741")
+        );
+        let redir_json = r#"{"redirectUrl":"/es/es/chaqueta-p04341741.html?v1=999"}"#;
+        assert_eq!(
+            extract_json_redirect_url(
+                redir_json,
+                "https://www.zara.com/es/es/ceket-p04341741.html"
+            )
+            .as_deref(),
+            Some("https://www.zara.com/es/es/chaqueta-p04341741.html?v1=999")
+        );
+    }
+
+    #[test]
+    fn builds_regional_product_urls_preserving_v1_and_slug() {
+        let tr = "https://www.zara.com/tr/tr/sample-jacket-p04341741.html?v1=609450316&ajax=true";
+        assert_eq!(
+            build_regional_product_url(tr, "es", "es").unwrap(),
+            "https://www.zara.com/es/es/sample-jacket-p04341741.html?v1=609450316"
+        );
+        assert_eq!(
+            build_regional_product_url(tr, "de", "de").unwrap(),
+            "https://www.zara.com/de/de/sample-jacket-p04341741.html?v1=609450316"
+        );
+        assert_eq!(
+            build_regional_product_url(tr, "uk", "en").unwrap(),
+            "https://www.zara.com/uk/en/sample-jacket-p04341741.html?v1=609450316"
+        );
+    }
 
     #[test]
     fn parses_real_akamai_interstitial_html() {
@@ -1963,5 +2557,31 @@ mod tests {
         assert_eq!(stores[0].size_stocks[0].size_name, "M");
         assert_eq!(stores[0].size_stocks[0].status_key, "in_stock");
         assert_eq!(stores[0].size_stocks[0].units, Some(4));
+    }
+
+    #[test]
+    fn skips_malformed_meta_refresh_tag_and_parses_valid_one() {
+        let html = r#"<html><head>
+            <meta http-equiv="refresh" />
+            <meta http-equiv="refresh" content="invalid">
+            <meta http-equiv="refresh" content="4; URL='/tr/tr/next.html?ajax=true&amp;v1=7'" />
+        </head></html>"#;
+        assert_eq!(
+            parse_akamai_meta_refresh(html),
+            Some((4, "/tr/tr/next.html?ajax=true&v1=7".to_string()))
+        );
+    }
+
+    #[test]
+    fn extract_store_id_handles_utf8_prefix_and_url_fallback() {
+        let json = r#"{"title":"Şık Çift Taraflı Ürün","meta":{"storeId": 11766}}"#;
+        assert_eq!(
+            extract_store_id(json, "https://www.zara.com/es/es/test.html").as_deref(),
+            Some("11766")
+        );
+        assert_eq!(
+            extract_store_id("{}", "https://www.zara.com/tr/tr/test.html").as_deref(),
+            Some("11766")
+        );
     }
 }

@@ -4,6 +4,7 @@ use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tao::dpi::LogicalSize;
@@ -22,7 +23,8 @@ use tao::platform::windows::WindowExtWindows;
 use zara_stock_checker::alerts::{self, AlarmController};
 use zara_stock_checker::config::{
     app_data_dir, is_valid_zara_url, normalize_hhmm, normalize_language, normalize_target_sizes,
-    normalize_watchlist_sort, sanitize_short_text, AppConfig, PricePoint, WatchedItem,
+    normalize_theme, normalize_watchlist_sort, sanitize_short_text, AppConfig, PricePoint,
+    WatchedItem,
 };
 use zara_stock_checker::monitor::{compute_next_delay_secs, StockTracker, ALLOWED_INTERVALS};
 use zara_stock_checker::notify_remote::{
@@ -31,13 +33,128 @@ use zara_stock_checker::notify_remote::{
 use zara_stock_checker::power;
 use zara_stock_checker::zara::{
     build_ajax_url, detect_inditex_brand, extract_v1_param, parse_product_json, ColorVariant,
-    ProductSnapshot, SizeInfo, StoreStockResult, ZaraClient,
+    ProductSnapshot, RegionCompareResult, SizeInfo, StoreStockResult, ZaraClient,
 };
+
+#[cfg(windows)]
+fn clipboard_sequence_number() -> u32 {
+    unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() }
+}
+
+#[cfg(not(windows))]
+fn clipboard_sequence_number() -> u32 {
+    0
+}
+
+#[cfg(windows)]
+fn read_windows_clipboard_text() -> Option<String> {
+    use windows_sys::Win32::System::DataExchange::{
+        CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
+    };
+    use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+
+    const CF_UNICODETEXT: u32 = 13;
+    unsafe {
+        if IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 {
+            return None;
+        }
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return None;
+        }
+        let result = (|| {
+            let handle = GetClipboardData(CF_UNICODETEXT);
+            if handle.is_null() {
+                return None;
+            }
+            let max_units = GlobalSize(handle) / std::mem::size_of::<u16>();
+            if max_units == 0 {
+                return None;
+            }
+            let ptr = GlobalLock(handle) as *const u16;
+            if ptr.is_null() {
+                return None;
+            }
+            let slice_len = max_units.min(1024);
+            let slice = std::slice::from_raw_parts(ptr, slice_len);
+            let nul_pos = slice.iter().position(|&c| c == 0).unwrap_or(slice_len);
+            let text = String::from_utf16_lossy(&slice[..nul_pos]);
+            let _ = GlobalUnlock(handle);
+            Some(text)
+        })();
+        let _ = CloseClipboard();
+        result
+    }
+}
+
+#[cfg(not(windows))]
+fn read_windows_clipboard_text() -> Option<String> {
+    None
+}
+
+fn spawn_clipboard_watcher(
+    rt_handle: &tokio::runtime::Handle,
+    state: Arc<Mutex<SharedAppState>>,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    #[cfg(windows)]
+    rt_handle.spawn(async move {
+        let mut last_seq = clipboard_sequence_number();
+        let mut ticker = tokio::time::interval(Duration::from_millis(1200));
+        loop {
+            ticker.tick().await;
+            let enabled = lock_state(&state).config.clipboard_watcher;
+            let seq = clipboard_sequence_number();
+            if seq == last_seq {
+                continue;
+            }
+            if !enabled {
+                last_seq = seq;
+                continue;
+            }
+            let Some(raw) = read_windows_clipboard_text() else {
+                // Only advance seq if clipboard doesn't currently hold text (so locked clipboard retries next tick)
+                if unsafe { windows_sys::Win32::System::DataExchange::IsClipboardFormatAvailable(13) } == 0 {
+                    last_seq = seq;
+                }
+                continue;
+            };
+            last_seq = seq;
+            let trimmed = raw.trim().to_string();
+            if trimmed.len() > 512 || !is_valid_zara_url(&trimmed) {
+                continue;
+            }
+            let changed = {
+                let mut s = lock_state(&state);
+                let already_tracked = s
+                    .config
+                    .watchlist
+                    .iter()
+                    .any(|w| is_same_product_variant(&w.url, &trimmed));
+                let dismissed = s.dismissed_clipboard_urls.contains(&trimmed);
+                let same_current = s.clipboard_suggestion.as_deref() == Some(trimmed.as_str());
+                if !already_tracked && !dismissed && !same_current {
+                    s.clipboard_suggestion = Some(trimmed);
+                    true
+                } else {
+                    false
+                }
+            };
+            if changed {
+                let _ = proxy.send_event(UserEvent::SyncUi);
+            }
+        }
+    });
+    #[cfg(not(windows))]
+    {
+        let _ = (rt_handle, state, proxy);
+    }
+}
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const INDEX_HTML: &str = include_str!("../assets/index.html");
 const APP_LOGO_PNG: &[u8] = include_bytes!("../assets/app-logo.png");
 const APP_LOGO_MONO_PNG: &[u8] = include_bytes!("../assets/app-logo-mono.png");
+const APP_LOGO_WHITE_PNG: &[u8] = include_bytes!("../assets/app-logo-white.png");
 const WINDOW_ICON_RGBA: &[u8] = include_bytes!("../assets/app-logo-64.rgba");
 const DEFAULT_GITHUB_REPO: &str = "rradaa/Zara-Stock-Checker";
 const MANUAL_CHECK_COOLDOWN_SECS: u64 = 5;
@@ -408,6 +525,7 @@ async fn check_github_update(repo: &str) -> Option<(String, String, Option<Strin
 async fn download_and_install_update(
     asset_url: String,
     state: Arc<Mutex<SharedAppState>>,
+    proxy: &EventLoopProxy<UserEvent>,
 ) -> Result<(), String> {
     let allowed_host = url::Url::parse(&asset_url)
         .ok()
@@ -485,12 +603,13 @@ async fn download_and_install_update(
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("Updater launch failed: {e}"))?;
-        std::process::exit(0);
+        let _ = proxy.send_event(UserEvent::QuitApp);
+        Ok(())
     }
 
     #[cfg(not(windows))]
     {
-        let _ = current_exe;
+        let _ = (current_exe, proxy);
         Err("Auto-install is only supported on Windows".to_string())
     }
 }
@@ -502,6 +621,7 @@ struct FallbackIpcMessage {
 }
 
 struct FallbackPending {
+    req_id: u64,
     expected_path: String,
     tx: oneshot::Sender<Result<String, String>>,
 }
@@ -523,8 +643,12 @@ enum UserEvent {
     TrayCheckNow,
     QuitApp,
     ClearFallbackPage,
+    CancelFallbackFetch {
+        req_id: u64,
+    },
     ResetFallbackBrowser,
     FetchViaWebView {
+        req_id: u64,
         ajax_url: String,
         resp_tx: oneshot::Sender<Result<String, String>>,
     },
@@ -558,6 +682,15 @@ enum IpcCommand {
     SetTheme {
         theme: String,
     },
+    ToggleClipboardWatcher,
+    AcceptClipboardSuggestion,
+    DismissClipboardSuggestion,
+    ReorderPinnedItem {
+        source_id: String,
+        target_id: String,
+        after: bool,
+    },
+    CompareRegions,
     SetCutoutMode {
         mode: String,
     },
@@ -667,6 +800,7 @@ struct WatchlistItemUi {
     image_count: usize,
     image_proxy_seq: u64,
     in_stock_count: usize,
+    has_target_in_stock: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -705,6 +839,10 @@ struct UiStatePayload {
     store_stock_loading: bool,
     store_stock_result: Option<StoreStockResult>,
     store_stock_error: Option<String>,
+    clipboard_watcher: bool,
+    clipboard_suggestion: Option<String>,
+    region_compare_loading: bool,
+    region_compare_result: Option<RegionCompareResult>,
     ntfy_topic: String,
     webhook_url: String,
     github_repo: String,
@@ -759,15 +897,21 @@ struct SharedAppState {
     checks_failed: u64,
     last_latency_ms: Option<u64>,
     snapshots: HashMap<String, ProductSnapshot>,
-    store_stock_loading: bool,
+    store_stock_loading_items: HashSet<String>,
     store_stock_results: HashMap<String, StoreStockResult>,
-    store_stock_error: Option<String>,
+    store_stock_errors: HashMap<String, String>,
     image_count_by_item: HashMap<String, usize>,
     attempted_image_urls: HashMap<String, Vec<String>>,
     image_seq_by_item: HashMap<String, u64>,
     image_seq_counter: u64,
+    cache_generation: u64,
+    invalidated_trackers: HashSet<String>,
     update_available: Option<(String, String, Option<String>)>,
     update_installing: bool,
+    clipboard_suggestion: Option<String>,
+    dismissed_clipboard_urls: HashSet<String>,
+    region_compare_loading_items: HashSet<String>,
+    region_compare_results: HashMap<String, RegionCompareResult>,
     logs: VecDeque<LogEntry>,
     toast_seq: u64,
     last_toast: Option<ToastPayload>,
@@ -817,15 +961,21 @@ impl SharedAppState {
             checks_failed: 0,
             last_latency_ms: None,
             snapshots: HashMap::new(),
-            store_stock_loading: false,
+            store_stock_loading_items: HashSet::new(),
             store_stock_results: HashMap::new(),
-            store_stock_error: None,
+            store_stock_errors: HashMap::new(),
             image_count_by_item: HashMap::new(),
             attempted_image_urls: HashMap::new(),
             image_seq_by_item: HashMap::new(),
             image_seq_counter: 0,
+            cache_generation: 0,
+            invalidated_trackers: HashSet::new(),
             update_available: None,
             update_installing: false,
+            clipboard_suggestion: None,
+            dismissed_clipboard_urls: HashSet::new(),
+            region_compare_loading_items: HashSet::new(),
+            region_compare_results: HashMap::new(),
             logs,
             toast_seq: 0,
             last_toast: None,
@@ -872,6 +1022,14 @@ impl SharedAppState {
             id: self.toast_seq,
             message: message.into(),
         });
+    }
+
+    fn sync_schedule_after_item_change(&mut self, resumed: bool) {
+        if !self.has_active_runnable_items() {
+            self.next_check_at = None;
+        } else if resumed && !self.is_checking && self.next_check_at.is_none() {
+            self.next_check_at = Some(Instant::now());
+        }
     }
 
     fn to_ui_payload(&self) -> UiStatePayload {
@@ -936,6 +1094,21 @@ impl SharedAppState {
                     in_stock_count: snap
                         .map(|s| s.sizes.iter().filter(|sz| sz.is_available).count())
                         .unwrap_or(0),
+                    has_target_in_stock: snap
+                        .map(|s| {
+                            if item.target_sizes.is_empty() {
+                                s.sizes.iter().any(|sz| sz.is_available)
+                            } else {
+                                s.sizes.iter().any(|sz| {
+                                    sz.is_available
+                                        && item
+                                            .target_sizes
+                                            .iter()
+                                            .any(|t| t.trim().eq_ignore_ascii_case(sz.name.trim()))
+                                })
+                            }
+                        })
+                        .unwrap_or(false),
                 }
             })
             .collect();
@@ -1075,11 +1248,7 @@ impl SharedAppState {
             update_download_url: self.update_available.as_ref().and_then(|(_, _, d)| d.clone()),
             update_installing: self.update_installing,
             language: lang.to_string(),
-            theme: if self.config.theme == "obsidian" {
-                "obsidian".to_string()
-            } else {
-                "plum".to_string()
-            },
+            theme: normalize_theme(&self.config.theme),
             cutout_mode: self.config.cutout_mode.clone(),
             watchlist_sort: self.config.watchlist_sort.clone(),
             onboarding_completed: self.config.onboarding_completed,
@@ -1104,14 +1273,38 @@ impl SharedAppState {
             fullscreen_red_alert: self.config.fullscreen_red_alert,
             store_location: self.config.store_location.clone(),
             store_radius_km: self.config.store_radius_km,
-            store_stock_loading: self.store_stock_loading,
+            store_stock_loading: self
+                .config
+                .active_item_id
+                .as_deref()
+                .map(|id| self.store_stock_loading_items.contains(id))
+                .unwrap_or(false),
             store_stock_result: self
                 .config
                 .active_item_id
                 .as_deref()
                 .and_then(|id| self.store_stock_results.get(id))
                 .cloned(),
-            store_stock_error: self.store_stock_error.clone(),
+            store_stock_error: self
+                .config
+                .active_item_id
+                .as_deref()
+                .and_then(|id| self.store_stock_errors.get(id))
+                .cloned(),
+            clipboard_watcher: self.config.clipboard_watcher,
+            clipboard_suggestion: self.clipboard_suggestion.clone(),
+            region_compare_loading: self
+                .config
+                .active_item_id
+                .as_deref()
+                .map(|id| self.region_compare_loading_items.contains(id))
+                .unwrap_or(false),
+            region_compare_result: self
+                .config
+                .active_item_id
+                .as_deref()
+                .and_then(|id| self.region_compare_results.get(id))
+                .cloned(),
             ntfy_topic: self.config.ntfy_topic.clone(),
             webhook_url: self.config.webhook_url.clone(),
             github_repo: self.config.github_repo.clone(),
@@ -1218,6 +1411,7 @@ fn spawn_polling_runtime(
     image_cache: ImageCacheMap,
     proxy: EventLoopProxy<UserEvent>,
     wake_notify: Arc<Notify>,
+    window_visible: Arc<AtomicBool>,
 ) -> tokio::runtime::Handle {
     let (handle_tx, handle_rx) = std::sync::mpsc::channel();
 
@@ -1242,7 +1436,7 @@ fn spawn_polling_runtime(
                 }
             };
 
-            let mut trackers: HashMap<String, StockTracker> = HashMap::new();
+            let mut trackers: HashMap<(String, String), StockTracker> = HashMap::new();
             let mut round_robin_idx: usize = 0;
 
             // Automatic GitHub update check on startup
@@ -1273,6 +1467,7 @@ fn spawn_polling_runtime(
             let tick_state = Arc::clone(&state);
             let tick_proxy = proxy.clone();
             let tick_wake = Arc::clone(&wake_notify);
+            let tick_visible = Arc::clone(&window_visible);
             tokio::spawn(async move {
                 let mut ticker = tokio::time::interval(Duration::from_secs(1));
                 let mut last_dnd_active = lock_state(&tick_state).config.is_dnd_active_now();
@@ -1304,7 +1499,8 @@ fn spawn_polling_runtime(
                     if expired_snooze {
                         tick_wake.notify_one();
                     }
-                    if should_tick || expired_snooze || dnd_changed {
+                    let visible = tick_visible.load(Ordering::Relaxed);
+                    if (should_tick && visible) || expired_snooze || dnd_changed {
                         let _ = tick_proxy.send_event(UserEvent::SyncUi);
                     }
                 }
@@ -1330,6 +1526,9 @@ fn spawn_polling_runtime(
                             Some(deadline) => deadline.saturating_duration_since(Instant::now()),
                             None => Duration::ZERO,
                         };
+                        if items.is_empty() {
+                            s.priority_item_id = None;
+                        }
                         let prio = if wait.is_zero() && !items.is_empty() {
                             s.priority_item_id.take()
                         } else {
@@ -1360,10 +1559,18 @@ fn spawn_polling_runtime(
                 };
 
                 {
-                    let s = lock_state(&state);
-                    let existing_ids: HashSet<&str> =
-                        s.config.watchlist.iter().map(|w| w.id.as_str()).collect();
-                    trackers.retain(|id, _| existing_ids.contains(id.as_str()));
+                    let mut s = lock_state(&state);
+                    let existing_keys: HashSet<(String, String)> = s
+                        .config
+                        .watchlist
+                        .iter()
+                        .map(|w| (w.id.clone(), w.url.clone()))
+                        .collect();
+                    let invalidated = std::mem::take(&mut s.invalidated_trackers);
+                    trackers.retain(|(id, url), _| {
+                        !invalidated.contains(id)
+                            && existing_keys.contains(&(id.clone(), url.clone()))
+                    });
                 }
 
                 let (item_id, product_url, _) = target_item;
@@ -1384,9 +1591,12 @@ fn spawn_polling_runtime(
                         if prev_errors >= 1 && err.should_backoff() {
                             if let Ok(ajax_url) = build_ajax_url(&product_url, Some(now_epoch_secs()))
                             {
+                                static NEXT_FALLBACK_REQ_ID: AtomicU64 = AtomicU64::new(1);
+                                let req_id = NEXT_FALLBACK_REQ_ID.fetch_add(1, Ordering::Relaxed);
                                 let (resp_tx, resp_rx) = oneshot::channel();
                                 if proxy
                                     .send_event(UserEvent::FetchViaWebView {
+                                        req_id,
                                         ajax_url: ajax_url.to_string(),
                                         resp_tx,
                                     })
@@ -1407,7 +1617,13 @@ fn spawn_polling_runtime(
                                                 Err(_) => Err(err),
                                             }
                                         }
-                                        _ => Err(err),
+                                        Ok(Ok(Err(_))) => Err(err),
+                                        _ => {
+                                            let _ = proxy.send_event(UserEvent::CancelFallbackFetch {
+                                                req_id,
+                                            });
+                                            Err(err)
+                                        }
                                     }
                                 } else {
                                     Err(err)
@@ -1454,7 +1670,9 @@ fn spawn_polling_runtime(
                         };
 
                         let diff = if is_item_active {
-                            let tracker = trackers.entry(item_id.clone()).or_default();
+                            let tracker = trackers
+                                .entry((item_id.clone(), product_url.clone()))
+                                .or_default();
                             Some(tracker.evaluate(&snapshot.sizes, &live_target_sizes))
                         } else {
                             None
@@ -1469,7 +1687,7 @@ fn spawn_polling_runtime(
 
                         // Cache all plain product images concurrently in background
                         if !urls_to_cache.is_empty() {
-                            let should_download = {
+                            let cache_gen_opt = {
                                 let mut s = lock_state(&state);
                                 let already_attempted = s
                                     .attempted_image_urls
@@ -1479,12 +1697,12 @@ fn spawn_polling_runtime(
                                 if !already_attempted {
                                     s.attempted_image_urls
                                         .insert(item_id.clone(), urls_to_cache.clone());
-                                    true
+                                    Some(s.cache_generation)
                                 } else {
-                                    false
+                                    None
                                 }
                             };
-                            if should_download {
+                            if let Some(expected_gen) = cache_gen_opt {
                                 let i_state = Arc::clone(&state);
                                 let i_cache = Arc::clone(&image_cache);
                                 let i_proxy = proxy.clone();
@@ -1509,11 +1727,11 @@ fn spawn_polling_runtime(
                                     let mut updated = false;
                                     {
                                         let mut s = lock_state(&i_state);
-                                        let still_same = s
-                                            .config
-                                            .watchlist
-                                            .iter()
-                                            .any(|w| w.id == i_id && w.url == i_url);
+                                        let still_same = s.cache_generation == expected_gen
+                                            && s.config
+                                                .watchlist
+                                                .iter()
+                                                .any(|w| w.id == i_id && w.url == i_url);
                                         if still_same {
                                             if downloaded.is_empty() {
                                                 s.attempted_image_urls.remove(&i_id);
@@ -1861,12 +2079,20 @@ fn spawn_polling_runtime(
         .expect("Failed to receive Tokio runtime handle")
 }
 
+fn push_state_to_webview_payload(webview: &WebView, payload: &UiStatePayload) {
+    let mut script = Vec::with_capacity(4096);
+    script.extend_from_slice(b"window.__APP_UPDATE__ && window.__APP_UPDATE__(");
+    if serde_json::to_writer(&mut script, payload).is_ok() {
+        script.extend_from_slice(b");");
+        if let Ok(script_str) = String::from_utf8(script) {
+            let _ = webview.evaluate_script(&script_str);
+        }
+    }
+}
+
 fn push_state_to_webview(webview: &WebView, state: &Arc<Mutex<SharedAppState>>) {
     let payload = lock_state(state).to_ui_payload();
-    if let Ok(json) = serde_json::to_string(&payload) {
-        let script = format!("window.__APP_UPDATE__ && window.__APP_UPDATE__({json});");
-        let _ = webview.evaluate_script(&script);
-    }
+    push_state_to_webview_payload(webview, &payload);
 }
 
 fn main() {
@@ -1973,6 +2199,8 @@ fn main() {
     };
     power::apply_sleep_prevention(should_prevent_sleep);
 
+    let has_tray = tray_icon.is_some();
+    let window_visible = Arc::new(AtomicBool::new(false));
     let image_cache: ImageCacheMap = Arc::new(RwLock::new(HashMap::new()));
     let wake_notify = Arc::new(Notify::new());
     let rt_handle = spawn_polling_runtime(
@@ -1980,6 +2208,7 @@ fn main() {
         Arc::clone(&image_cache),
         proxy.clone(),
         Arc::clone(&wake_notify),
+        Arc::clone(&window_visible),
     );
 
     // Lazy WebView2 fallback state (initialized only if direct HTTP faces persistent challenge)
@@ -1994,16 +2223,18 @@ fn main() {
     let ipc_proxy = proxy.clone();
     let ipc_wake = Arc::clone(&wake_notify);
     let ipc_rt = rt_handle.clone();
+    spawn_clipboard_watcher(&rt_handle, Arc::clone(&shared_state), proxy.clone());
+
     let store_client: Arc<tokio::sync::Mutex<Option<ZaraClient>>> =
         Arc::new(tokio::sync::Mutex::new(None));
     let ipc_store_client = Arc::clone(&store_client);
 
     let (initial_bg, initial_state_script) = {
         let payload = lock_state(&shared_state).to_ui_payload();
-        let bg: (u8, u8, u8, u8) = if payload.theme == "obsidian" {
-            (0, 0, 0, 255)
-        } else {
-            (22, 16, 20, 255)
+        let bg: (u8, u8, u8, u8) = match payload.theme.as_str() {
+            "obsidian" => (0, 0, 0, 255),
+            "porcelain" => (243, 244, 246, 255),
+            _ => (22, 16, 20, 255),
         };
         let json = serde_json::to_string(&payload)
             .unwrap_or_else(|_| "null".to_string())
@@ -2012,7 +2243,7 @@ fn main() {
         (bg, format!("window.__INITIAL_STATE__ = {json};"))
     };
 
-    if !start_minimized {
+    if !start_minimized || !has_tray {
         let rev_proxy = proxy.clone();
         rt_handle.spawn(async move {
             tokio::time::sleep(Duration::from_millis(350)).await;
@@ -2041,6 +2272,14 @@ fn main() {
                     .header("Content-Type", "image/png")
                     .header("Access-Control-Allow-Origin", "*")
                     .body(std::borrow::Cow::Borrowed(APP_LOGO_MONO_PNG))
+                    .unwrap();
+            }
+            if path == "/logo-white.png" {
+                return wry::http::Response::builder()
+                    .status(200)
+                    .header("Content-Type", "image/png")
+                    .header("Access-Control-Allow-Origin", "*")
+                    .body(std::borrow::Cow::Borrowed(APP_LOGO_WHITE_PNG))
                     .unwrap();
             }
             if path == "/product-image" {
@@ -2124,11 +2363,31 @@ fn main() {
                                 };
                                 s.set_toast(msg);
                             } else {
-                                s.global_paused = false;
-                                s.priority_item_id = s.config.active_item_id.clone();
-                                s.last_manual_check_at = Some(Instant::now());
-                                s.next_check_at = None;
-                                wake = true;
+                                let now = now_epoch_secs();
+                                let has_runnable = s
+                                    .config
+                                    .watchlist
+                                    .iter()
+                                    .any(|w| !w.paused && !w.purchased && !w.is_snoozed(now));
+                                if !has_runnable {
+                                    let msg = tr(
+                                        s.lang(),
+                                        "Kontrol edilecek aktif ürün yok",
+                                        "No active items to check",
+                                    )
+                                    .to_string();
+                                    s.set_toast(msg);
+                                } else {
+                                    s.global_paused = false;
+                                    s.priority_item_id = s
+                                        .config
+                                        .active_item()
+                                        .filter(|w| !w.paused && !w.purchased && !w.is_snoozed(now))
+                                        .map(|w| w.id.clone());
+                                    s.last_manual_check_at = Some(Instant::now());
+                                    s.next_check_at = None;
+                                    wake = true;
+                                }
                             }
                         }
                     }
@@ -2264,7 +2523,8 @@ fn main() {
                         let u_proxy = ipc_proxy.clone();
                         ipc_rt.spawn(async move {
                             if let Err(err) =
-                                download_and_install_update(url, Arc::clone(&u_state)).await
+                                download_and_install_update(url, Arc::clone(&u_state), &u_proxy)
+                                    .await
                             {
                                 let mut s = lock_state(&u_state);
                                 s.update_installing = false;
@@ -2319,13 +2579,160 @@ fn main() {
                 }
                 IpcCommand::SetTheme { theme } => {
                     let mut s = lock_state(&ipc_state);
-                    s.config.theme = if theme.trim().eq_ignore_ascii_case("obsidian") {
-                        "obsidian".to_string()
-                    } else {
-                        "plum".to_string()
-                    };
+                    s.config.theme = normalize_theme(&theme);
                     persist_config_snapshot(&s);
                     let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                }
+                IpcCommand::ToggleClipboardWatcher => {
+                    let mut s = lock_state(&ipc_state);
+                    s.config.clipboard_watcher = !s.config.clipboard_watcher;
+                    if !s.config.clipboard_watcher {
+                        s.clipboard_suggestion = None;
+                    }
+                    persist_config_snapshot(&s);
+                    let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                }
+                IpcCommand::AcceptClipboardSuggestion => {
+                    let suggested = {
+                        let mut s = lock_state(&ipc_state);
+                        s.clipboard_suggestion.take()
+                    };
+                    if let Some(trimmed) = suggested.filter(|u| is_valid_zara_url(u)) {
+                        let was_red;
+                        {
+                            let mut s = lock_state(&ipc_state);
+                            was_red = s.red_alert_active;
+                            s.red_alert_active = false;
+                            s.alarm.stop();
+                            if let Some(existing) = s
+                                .config
+                                .watchlist
+                                .iter()
+                                .find(|w| is_same_product_variant(&w.url, &trimmed))
+                                .map(|w| w.id.clone())
+                            {
+                                s.priority_item_id = Some(existing.clone());
+                                s.config.active_item_id = Some(existing);
+                            } else {
+                                let new_id = s.next_item_id();
+                                let default_sizes = s.config.target_sizes.clone();
+                                let item = WatchedItem::new(new_id.clone(), trimmed.clone(), default_sizes);
+                                let brand = item.brand.clone();
+                                let added_lbl =
+                                    tr(s.lang(), "Ürün eklendi", "Product added").to_string();
+                                s.config.watchlist.push(item);
+                                s.priority_item_id = Some(new_id.clone());
+                                s.config.active_item_id = Some(new_id);
+                                s.config.product_url = trimmed;
+                                s.push_log(format!("{added_lbl} ({brand})"), "info");
+                            }
+                            s.global_paused = false;
+                            s.last_manual_check_at = None;
+                            s.next_check_at = None;
+                            persist_config_snapshot(&s);
+                        }
+                        if was_red {
+                            let _ = ipc_proxy.send_event(UserEvent::DeactivateRedScreen);
+                        }
+                        ipc_wake.notify_one();
+                    }
+                    let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                }
+                IpcCommand::DismissClipboardSuggestion => {
+                    let mut s = lock_state(&ipc_state);
+                    if let Some(u) = s.clipboard_suggestion.take() {
+                        s.dismissed_clipboard_urls.insert(u);
+                    }
+                    let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                }
+                IpcCommand::ReorderPinnedItem {
+                    source_id,
+                    target_id,
+                    after,
+                } => {
+                    if source_id != target_id {
+                        let mut s = lock_state(&ipc_state);
+                        let src_pos = s.config.watchlist.iter().position(|w| w.id == source_id && w.pinned);
+                        let tgt_ok = s.config.watchlist.iter().any(|w| w.id == target_id && w.pinned);
+                        if let (Some(sp), true) = (src_pos, tgt_ok) {
+                            let moved = s.config.watchlist.remove(sp);
+                            if let Some(tp) = s.config.watchlist.iter().position(|w| w.id == target_id) {
+                                let insert_at = if after { tp + 1 } else { tp };
+                                let len = s.config.watchlist.len();
+                                s.config.watchlist.insert(insert_at.min(len), moved);
+                                persist_config_snapshot(&s);
+                            } else {
+                                let len = s.config.watchlist.len();
+                                s.config.watchlist.insert(sp.min(len), moved);
+                            }
+                        }
+                    }
+                    let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                }
+                IpcCommand::CompareRegions => {
+                    let prep = {
+                        let mut s = lock_state(&ipc_state);
+                        let lang = s.lang().to_string();
+                        if let Some(active_id) = s.config.active_item_id.clone() {
+                            if s.region_compare_loading_items.contains(&active_id) {
+                                None
+                            } else if let Some(snap) = s.snapshots.get(&active_id).cloned() {
+                                let target_sizes = s
+                                    .config
+                                    .watchlist
+                                    .iter()
+                                    .find(|w| w.id == active_id)
+                                    .map(|w| w.target_sizes.clone())
+                                    .unwrap_or_default();
+                                s.region_compare_loading_items.insert(active_id.clone());
+                                Some((active_id, snap, target_sizes, lang))
+                            } else {
+                                s.set_toast(tr(
+                                    &lang,
+                                    "Ürün verisi henüz yükleniyor, birkaç saniye sonra tekrar deneyin",
+                                    "Product data is still loading, please try again shortly",
+                                ));
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    };
+                    let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                    if let Some((item_id, snap, target_sizes, lang)) = prep {
+                        let st = Arc::clone(&ipc_state);
+                        let px = ipc_proxy.clone();
+                        let sc = Arc::clone(&ipc_store_client);
+                        ipc_rt.spawn(async move {
+                            let res = {
+                                let mut guard = sc.lock().await;
+                                if guard.is_none() {
+                                    *guard = ZaraClient::new().ok();
+                                }
+                                if let Some(ref client) = *guard {
+                                    Some(
+                                        client
+                                            .fetch_region_comparison(&item_id, &snap, &target_sizes, &lang)
+                                            .await,
+                                    )
+                                } else {
+                                    None
+                                }
+                            };
+                            {
+                                let mut s = lock_state(&st);
+                                s.region_compare_loading_items.remove(&item_id);
+                                if s.config.watchlist.iter().any(|w| w.id == item_id) {
+                                    if let Some(comp) = res {
+                                        s.region_compare_results.insert(item_id, comp);
+                                    } else {
+                                        s.set_toast("HTTP client unavailable");
+                                    }
+                                }
+                            }
+                            let _ = px.send_event(UserEvent::SyncUi);
+                        });
+                    }
                 }
                 IpcCommand::SetCutoutMode { mode } => {
                     let mut s = lock_state(&ipc_state);
@@ -2422,8 +2829,14 @@ fn main() {
                                 s.config.watchlist.push(item);
                                 s.priority_item_id = Some(new_id.clone());
                                 s.config.active_item_id = Some(new_id);
+                                if s.clipboard_suggestion.as_deref() == Some(trimmed.as_str()) {
+                                    s.clipboard_suggestion = None;
+                                }
                                 s.config.product_url = trimmed;
                                 s.push_log(format!("{added_lbl} ({brand})"), "info");
+                            }
+                            if s.clipboard_suggestion.as_deref().map(|c| is_same_product_variant(c, &s.config.product_url)).unwrap_or(false) {
+                                s.clipboard_suggestion = None;
                             }
                             s.global_paused = false;
                             s.last_manual_check_at = None;
@@ -2535,12 +2948,12 @@ fn main() {
                         if clean_loc.is_empty() {
                             s.set_toast(tr(&lang, "Şehir, semt veya enlem,boylam girin", "Enter a city, district, or lat,lng"));
                             None
-                        } else if s.store_stock_loading {
-                            None
                         } else if let Some(active_id) = s.config.active_item_id.clone() {
-                            if let Some(snap) = s.snapshots.get(&active_id).cloned() {
-                                s.store_stock_loading = true;
-                                s.store_stock_error = None;
+                            if s.store_stock_loading_items.contains(&active_id) {
+                                None
+                            } else if let Some(snap) = s.snapshots.get(&active_id).cloned() {
+                                s.store_stock_loading_items.insert(active_id.clone());
+                                s.store_stock_errors.remove(&active_id);
                                 Some((active_id, snap, lang))
                             } else {
                                 s.set_toast(tr(
@@ -2577,14 +2990,17 @@ fn main() {
                             };
                             {
                                 let mut s = lock_state(&st);
-                                s.store_stock_loading = false;
-                                match res {
-                                    Ok(store_res) => {
-                                        s.store_stock_error = None;
-                                        s.store_stock_results.insert(item_id, store_res);
-                                    }
-                                    Err(err) => {
-                                        s.store_stock_error = Some(err.display_localized(&lang));
+                                s.store_stock_loading_items.remove(&item_id);
+                                if s.config.watchlist.iter().any(|w| w.id == item_id) {
+                                    match res {
+                                        Ok(store_res) => {
+                                            s.store_stock_errors.remove(&item_id);
+                                            s.store_stock_results.insert(item_id, store_res);
+                                        }
+                                        Err(err) => {
+                                            s.store_stock_errors
+                                                .insert(item_id, err.display_localized(&lang));
+                                        }
                                     }
                                 }
                             }
@@ -2597,8 +3013,13 @@ fn main() {
                     {
                         let mut s = lock_state(&ipc_state);
                         s.config.watchlist.retain(|w| w.id != id);
+                        s.invalidated_trackers.insert(id.clone());
                         s.snapshots.remove(&id);
+                        s.region_compare_loading_items.remove(&id);
+                        s.region_compare_results.remove(&id);
+                        s.store_stock_loading_items.remove(&id);
                         s.store_stock_results.remove(&id);
+                        s.store_stock_errors.remove(&id);
                         write_image_cache(&ipc_cache).remove(&id);
                         s.image_count_by_item.remove(&id);
                         s.attempted_image_urls.remove(&id);
@@ -2625,8 +3046,8 @@ fn main() {
                             s.config.target_sizes = sizes;
                         } else {
                             s.config.product_url.clear();
-                            s.next_check_at = None;
                         }
+                        s.sync_schedule_after_item_change(false);
                         persist_config_snapshot(&s);
                     }
                     if was_red {
@@ -2635,6 +3056,7 @@ fn main() {
                     let _ = ipc_proxy.send_event(UserEvent::SyncUi);
                 }
                 IpcCommand::ToggleItemPause { id } => {
+                    let mut resumed = false;
                     {
                         let mut s = lock_state(&ipc_state);
                         if let Some(item) = s.config.watchlist.iter_mut().find(|w| w.id == id) {
@@ -2642,7 +3064,9 @@ fn main() {
                             if !item.paused {
                                 item.purchased = false;
                                 item.snoozed_until_epoch = None;
+                                resumed = true;
                             }
+                            s.sync_schedule_after_item_change(resumed);
                             persist_config_snapshot(&s);
                         }
                     }
@@ -2661,9 +3085,11 @@ fn main() {
                             } else {
                                 format!("Snoozed for {mins} min")
                             });
+                            s.sync_schedule_after_item_change(false);
                             persist_config_snapshot(&s);
                         }
                     }
+                    ipc_wake.notify_one();
                     let _ = ipc_proxy.send_event(UserEvent::SyncUi);
                 }
                 IpcCommand::CancelItemSnooze { id } => {
@@ -2671,6 +3097,7 @@ fn main() {
                         let mut s = lock_state(&ipc_state);
                         if let Some(item) = s.config.watchlist.iter_mut().find(|w| w.id == id) {
                             item.snoozed_until_epoch = None;
+                            s.sync_schedule_after_item_change(true);
                             persist_config_snapshot(&s);
                         }
                     }
@@ -2691,6 +3118,7 @@ fn main() {
                                 "Satın alındı olarak işaretlendi ve duraklatıldı",
                                 "Marked as purchased and paused",
                             ));
+                            s.sync_schedule_after_item_change(false);
                             persist_config_snapshot(&s);
                         }
                         if s.alert_item_id.as_deref() == Some(id.as_str()) {
@@ -2708,6 +3136,7 @@ fn main() {
                     {
                         let mut s = lock_state(&ipc_state);
                         let lang = s.lang().to_string();
+                        s.cache_generation = s.cache_generation.saturating_add(1);
                         write_image_cache(&ipc_cache).clear();
                         s.image_count_by_item.clear();
                         s.attempted_image_urls.clear();
@@ -2889,10 +3318,9 @@ fn main() {
 
     // Keep tray_icon alive for the lifetime of the event loop.
     // Without a working tray icon, hiding the window would make the app unreachable.
-    let has_tray = tray_icon.is_some();
     let _tray_guard = tray_icon;
     let mut last_sleep_prevented = should_prevent_sleep;
-    let mut window_revealed = start_minimized;
+    let mut window_revealed = start_minimized && has_tray;
 
     event_loop.run(move |event, elwt, control_flow| {
         #[cfg(windows)]
@@ -2903,23 +3331,29 @@ fn main() {
             Event::UserEvent(UserEvent::RevealInitialWindow) => {
                 if !window_revealed {
                     window_revealed = true;
+                    window_visible.store(true, Ordering::Relaxed);
                     window.set_visible(true);
                     window.set_focus();
+                    push_state_to_webview(&webview, &shared_state);
                 }
             }
             Event::UserEvent(UserEvent::SyncUi) => {
-                let desired_sleep = {
+                let (desired_sleep, payload) = {
                     let s = lock_state(&shared_state);
-                    s.config.prevent_sleep && s.has_active_runnable_items()
+                    (
+                        s.config.prevent_sleep && s.has_active_runnable_items(),
+                        s.to_ui_payload(),
+                    )
                 };
                 if desired_sleep != last_sleep_prevented {
                     power::apply_sleep_prevention(desired_sleep);
                     last_sleep_prevented = desired_sleep;
                 }
-                push_state_to_webview(&webview, &shared_state);
+                push_state_to_webview_payload(&webview, &payload);
             }
             Event::UserEvent(UserEvent::ShowMainWindow) => {
                 window_revealed = true;
+                window_visible.store(true, Ordering::Relaxed);
                 #[cfg(windows)]
                 alerts::restore_if_minimized(window.hwnd());
                 window.set_visible(true);
@@ -2931,10 +3365,24 @@ fn main() {
                 let should_wake = {
                     let mut s = lock_state(&shared_state);
                     if !s.config.watchlist.is_empty() && !s.is_checking {
-                        s.global_paused = false;
-                        s.priority_item_id = s.config.active_item_id.clone();
-                        s.next_check_at = None;
-                        true
+                        let now = now_epoch_secs();
+                        let has_runnable = s
+                            .config
+                            .watchlist
+                            .iter()
+                            .any(|w| !w.paused && !w.purchased && !w.is_snoozed(now));
+                        if has_runnable {
+                            s.global_paused = false;
+                            s.priority_item_id = s
+                                .config
+                                .active_item()
+                                .filter(|w| !w.paused && !w.purchased && !w.is_snoozed(now))
+                                .map(|w| w.id.clone());
+                            s.next_check_at = None;
+                            true
+                        } else {
+                            false
+                        }
                     } else {
                         false
                     }
@@ -2974,6 +3422,7 @@ fn main() {
             }
             Event::UserEvent(UserEvent::ActivateRedScreen) => {
                 window_revealed = true;
+                window_visible.store(true, Ordering::Relaxed);
                 push_state_to_webview(&webview, &shared_state);
                 #[cfg(windows)]
                 alerts::restore_if_minimized(window.hwnd());
@@ -3023,7 +3472,28 @@ fn main() {
                     let _ = std::fs::remove_dir_all(fb_dir);
                 }
             }
-            Event::UserEvent(UserEvent::FetchViaWebView { ajax_url, resp_tx }) => {
+            Event::UserEvent(UserEvent::CancelFallbackFetch { req_id }) => {
+                let cancelled = if let Ok(mut guard) = fallback_pending.lock() {
+                    if guard.as_ref().map(|p| p.req_id == req_id).unwrap_or(false) {
+                        *guard = None;
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+                if cancelled {
+                    if let Some((_, ref fb)) = fallback_instance {
+                        let _ = fb.load_url("about:blank");
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::FetchViaWebView {
+                req_id,
+                ajax_url,
+                resp_tx,
+            }) => {
                 if fallback_instance.is_none() {
                     let ctx = fallback_web_context
                         .get_or_insert_with(|| WebContext::new(webview_data_dir("WebView2Fallback")));
@@ -3055,10 +3525,11 @@ fn main() {
                                                     .ok()
                                                     .map(|u| u.path().to_string())
                                                     .unwrap_or_default();
-                                                pending.expected_path.is_empty()
-                                                    || src_path == pending.expected_path
+                                                !pending.tx.is_closed()
+                                                    && (pending.expected_path.is_empty()
+                                                        || src_path == pending.expected_path)
                                             }
-                                            (Some(_), None) => true,
+                                            (Some(pending), None) => !pending.tx.is_closed(),
                                             (None, _) => false,
                                         };
                                         if matches_expected {
@@ -3082,6 +3553,7 @@ fn main() {
                         .unwrap_or_default();
                     if let Ok(mut guard) = fallback_pending.lock() {
                         *guard = Some(FallbackPending {
+                            req_id,
                             expected_path,
                             tx: resp_tx,
                         });
@@ -3137,6 +3609,7 @@ fn main() {
                         push_state_to_webview(&webview, &shared_state);
                     }
                     // Hide to system tray so monitoring continues quietly in background
+                    window_visible.store(false, Ordering::Relaxed);
                     window.set_visible(false);
                 } else {
                     let cfg_snap = {
