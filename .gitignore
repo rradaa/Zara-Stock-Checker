@@ -9,6 +9,11 @@ config.json
 .env
 .env.*
 
+# Project / release scripts & docs
+proje_ozeti.md
+release.bat
+update.ps1
+
 # OS / Editor files
 .DS_Store
 Thumbs.db
