@@ -67,14 +67,19 @@ if errorlevel 1 (
 
 echo.
 echo [4/4] GitHub Release olusturuluyor ve .exe yukleniyor...
+set "GH_BIN=gh"
 where gh > nul 2>&1
 if errorlevel 1 (
-    echo [UYARI] 'gh' (GitHub CLI) bulunamadi. Tag ve kod push edildi; release'i GitHub'dan acabilir veya gh CLI kurabilirsiniz.
-    pause
-    exit /b 0
+    if exist "C:\Program Files\GitHub CLI\gh.exe" (
+        set "GH_BIN=C:\Program Files\GitHub CLI\gh.exe"
+    ) else (
+        echo [UYARI] 'gh' (GitHub CLI) bulunamadi. Tag ve kod push edildi; release'i GitHub'dan acabilir veya gh CLI kurabilirsiniz.
+        pause
+        exit /b 0
+    )
 )
 
-gh release create "v%VERSION%" "target\release\zara-stock-checker.exe" --title "v%VERSION%" --notes "%NOTES%"
+"%GH_BIN%" release create "v%VERSION%" "target\release\zara-stock-checker.exe" --title "v%VERSION%" --notes "%NOTES%"
 if errorlevel 1 (
     echo [HATA] GitHub release olusturulamadi.
     pause

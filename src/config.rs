@@ -1,5 +1,6 @@
 use crate::monitor::{ALLOWED_INTERVALS, RECOMMENDED_INTERVAL_SECS};
 use crate::zara::detect_inditex_brand;
+use chrono::{Local, Timelike};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,10 @@ pub struct WatchedItem {
     pub url: String,
     pub brand: String,
     pub label: String,
+    pub custom_name: String,
+    pub group_tag: String,
+    pub pinned: bool,
+    pub added_at_epoch: u64,
     pub color_hint: String,
     pub target_sizes: Vec<String>,
     pub paused: bool,
@@ -37,6 +42,10 @@ impl Default for WatchedItem {
             url: String::new(),
             brand: "Zara".to_string(),
             label: String::new(),
+            custom_name: String::new(),
+            group_tag: String::new(),
+            pinned: false,
+            added_at_epoch: 0,
             color_hint: String::new(),
             target_sizes: DEFAULT_TARGET_SIZES
                 .iter()
@@ -54,10 +63,15 @@ impl Default for WatchedItem {
 impl WatchedItem {
     pub fn new(id: String, url: String, target_sizes: Vec<String>) -> Self {
         let brand = detect_inditex_brand(&url).unwrap_or("Zara").to_string();
+        let added_at_epoch = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
         Self {
             id,
             url: url.trim().to_string(),
             brand,
+            added_at_epoch,
             target_sizes: normalize_target_sizes(&target_sizes),
             ..Self::default()
         }
@@ -107,9 +121,14 @@ pub struct AppConfig {
     pub language: String,
     pub theme: String,
     pub cutout_mode: String,
+    pub watchlist_sort: String,
     pub onboarding_completed: bool,
     pub base_interval_secs: u64,
     pub sound_muted: bool,
+    pub dnd_enabled: bool,
+    pub dnd_start: String,
+    pub dnd_end: String,
+    pub launch_on_startup: bool,
     pub prevent_sleep: bool,
     pub auto_open_on_target: bool,
     pub auto_pause_on_target: bool,
@@ -119,6 +138,8 @@ pub struct AppConfig {
     pub continuous_alarm: bool,
     pub notify_other_sizes: bool,
     pub fullscreen_red_alert: bool,
+    pub store_location: String,
+    pub store_radius_km: u32,
     pub ntfy_topic: String,
     pub webhook_url: String,
     pub github_repo: String,
@@ -137,9 +158,14 @@ impl Default for AppConfig {
             language: detect_system_language().to_string(),
             theme: "plum".to_string(),
             cutout_mode: "strong".to_string(),
+            watchlist_sort: "added_desc".to_string(),
             onboarding_completed: false,
             base_interval_secs: RECOMMENDED_INTERVAL_SECS,
             sound_muted: false,
+            dnd_enabled: false,
+            dnd_start: "01:00".to_string(),
+            dnd_end: "08:00".to_string(),
+            launch_on_startup: false,
             prevent_sleep: true,
             auto_open_on_target: false,
             auto_pause_on_target: false,
@@ -149,6 +175,8 @@ impl Default for AppConfig {
             continuous_alarm: true,
             notify_other_sizes: true,
             fullscreen_red_alert: true,
+            store_location: String::new(),
+            store_radius_km: 25,
             ntfy_topic: String::new(),
             webhook_url: String::new(),
             github_repo: String::new(),
@@ -205,6 +233,62 @@ pub fn normalize_target_sizes(raw: &[String]) -> Vec<String> {
     out
 }
 
+pub fn normalize_watchlist_sort(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "added_asc" => "added_asc".to_string(),
+        "price_asc" => "price_asc".to_string(),
+        "price_desc" => "price_desc".to_string(),
+        "stock" => "stock".to_string(),
+        _ => "added_desc".to_string(),
+    }
+}
+
+pub fn sanitize_short_text(raw: &str, max_chars: usize) -> String {
+    raw.trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(max_chars)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+pub fn parse_hhmm_minutes(raw: &str) -> Option<u32> {
+    let mut parts = raw.trim().split(':');
+    let h: u32 = parts.next()?.parse().ok()?;
+    let m: u32 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || h > 23 || m > 59 {
+        return None;
+    }
+    Some(h * 60 + m)
+}
+
+pub fn normalize_hhmm(raw: &str, fallback: &str) -> String {
+    if let Some(total) = parse_hhmm_minutes(raw) {
+        return format!("{:02}:{:02}", total / 60, total % 60);
+    }
+    fallback.to_string()
+}
+
+pub fn is_dnd_active_at(enabled: bool, start: &str, end: &str, hour: u32, minute: u32) -> bool {
+    if !enabled {
+        return false;
+    }
+    let (Some(start_min), Some(end_min)) = (parse_hhmm_minutes(start), parse_hhmm_minutes(end))
+    else {
+        return false;
+    };
+    if start_min == end_min {
+        return false;
+    }
+    let now_min = hour.min(23) * 60 + minute.min(59);
+    if start_min < end_min {
+        now_min >= start_min && now_min < end_min
+    } else {
+        now_min >= start_min || now_min < end_min
+    }
+}
+
 /// Only Zara's `?ajax=true` product JSON is implemented and verified.
 /// Other Inditex brands use a different API, so their links are rejected for now.
 pub fn is_valid_zara_url(raw: &str) -> bool {
@@ -238,6 +322,11 @@ impl AppConfig {
             "balanced" => "balanced".to_string(),
             _ => "strong".to_string(),
         };
+        self.watchlist_sort = normalize_watchlist_sort(&self.watchlist_sort);
+        self.dnd_start = normalize_hhmm(&self.dnd_start, "01:00");
+        self.dnd_end = normalize_hhmm(&self.dnd_end, "08:00");
+        self.store_location = sanitize_short_text(&self.store_location, 64);
+        self.store_radius_km = self.store_radius_km.clamp(5, 100);
 
         // Migrate legacy single-product config into watchlist
         if self.watchlist.is_empty() && is_valid_zara_url(&self.product_url) {
@@ -272,6 +361,8 @@ impl AppConfig {
             item.brand = detect_inditex_brand(&item.url)
                 .unwrap_or("Zara")
                 .to_string();
+            item.custom_name = sanitize_short_text(&item.custom_name, 80);
+            item.group_tag = sanitize_short_text(&item.group_tag, 24);
             item.target_sizes = normalize_target_sizes(&item.target_sizes);
             while item.price_history.len() > MAX_PRICE_HISTORY_LEN {
                 item.price_history.remove(0);
@@ -303,6 +394,17 @@ impl AppConfig {
         self.ntfy_topic = self.ntfy_topic.trim().to_string();
         self.webhook_url = self.webhook_url.trim().to_string();
         self.github_repo = self.github_repo.trim().to_string();
+    }
+
+    pub fn is_dnd_active_now(&self) -> bool {
+        let now = Local::now();
+        is_dnd_active_at(
+            self.dnd_enabled,
+            &self.dnd_start,
+            &self.dnd_end,
+            now.hour(),
+            now.minute(),
+        )
     }
 
     pub fn next_unique_item_id(&self) -> String {
@@ -573,5 +675,28 @@ mod tests {
         if let Some(dir) = path.parent() {
             let _ = fs::remove_dir_all(dir);
         }
+    }
+
+    #[test]
+    fn dnd_schedule_handles_same_day_and_overnight_windows() {
+        assert!(!is_dnd_active_at(false, "01:00", "08:00", 3, 0));
+        assert!(is_dnd_active_at(true, "01:00", "08:00", 1, 0));
+        assert!(is_dnd_active_at(true, "01:00", "08:00", 7, 59));
+        assert!(!is_dnd_active_at(true, "01:00", "08:00", 8, 0));
+        assert!(!is_dnd_active_at(true, "01:00", "08:00", 0, 59));
+        assert!(is_dnd_active_at(true, "23:30", "07:30", 23, 45));
+        assert!(is_dnd_active_at(true, "23:30", "07:30", 2, 15));
+        assert!(!is_dnd_active_at(true, "23:30", "07:30", 7, 30));
+        assert!(!is_dnd_active_at(true, "23:30", "07:30", 23, 29));
+        assert!(!is_dnd_active_at(true, "08:00", "08:00", 8, 0));
+    }
+
+    #[test]
+    fn normalizes_sort_hhmm_and_item_metadata() {
+        assert_eq!(normalize_watchlist_sort("price_asc"), "price_asc");
+        assert_eq!(normalize_watchlist_sort("invalid"), "added_desc");
+        assert_eq!(normalize_hhmm("9:5", "01:00"), "09:05");
+        assert_eq!(normalize_hhmm("25:99", "01:00"), "01:00");
+        assert_eq!(sanitize_short_text("  Kışlık\nCeket  ", 80), "KışlıkCeket");
     }
 }

@@ -21,8 +21,8 @@ use tao::platform::windows::WindowExtWindows;
 
 use zara_stock_checker::alerts::{self, AlarmController};
 use zara_stock_checker::config::{
-    app_data_dir, is_valid_zara_url, normalize_language, normalize_target_sizes, AppConfig,
-    PricePoint, WatchedItem,
+    app_data_dir, is_valid_zara_url, normalize_hhmm, normalize_language, normalize_target_sizes,
+    normalize_watchlist_sort, sanitize_short_text, AppConfig, PricePoint, WatchedItem,
 };
 use zara_stock_checker::monitor::{compute_next_delay_secs, StockTracker, ALLOWED_INTERVALS};
 use zara_stock_checker::notify_remote::{
@@ -31,7 +31,7 @@ use zara_stock_checker::notify_remote::{
 use zara_stock_checker::power;
 use zara_stock_checker::zara::{
     build_ajax_url, detect_inditex_brand, extract_v1_param, parse_product_json, ColorVariant,
-    ProductSnapshot, SizeInfo, ZaraClient,
+    ProductSnapshot, SizeInfo, StoreStockResult, ZaraClient,
 };
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -581,6 +581,27 @@ enum IpcCommand {
     RemoveProduct {
         id: String,
     },
+    SetWatchlistSort {
+        sort: String,
+    },
+    ToggleItemPin {
+        id: String,
+    },
+    UpdateItemMeta {
+        id: String,
+        custom_name: String,
+        group_tag: String,
+    },
+    SaveDnd {
+        enabled: bool,
+        start: String,
+        end: String,
+    },
+    ToggleLaunchOnStartup,
+    CheckNearbyStores {
+        location: String,
+        radius_km: u32,
+    },
     ToggleItemPause {
         id: String,
     },
@@ -629,8 +650,14 @@ struct WatchlistItemUi {
     url: String,
     brand: String,
     name: String,
+    custom_name: String,
+    original_name: String,
+    group_tag: String,
+    pinned: bool,
+    added_at_epoch: u64,
     reference: String,
     color_name: String,
+    price_minor: Option<u64>,
     price_formatted: String,
     price_history: Vec<PricePoint>,
     target_sizes: Vec<String>,
@@ -652,11 +679,17 @@ struct UiStatePayload {
     language: String,
     theme: String,
     cutout_mode: String,
+    watchlist_sort: String,
     onboarding_completed: bool,
     status_label: String,
     global_paused: bool,
     is_checking: bool,
     sound_muted: bool,
+    dnd_enabled: bool,
+    dnd_start: String,
+    dnd_end: String,
+    dnd_active_now: bool,
+    launch_on_startup: bool,
     alarm_ringing: bool,
     prevent_sleep: bool,
     auto_open_on_target: bool,
@@ -667,6 +700,11 @@ struct UiStatePayload {
     continuous_alarm: bool,
     notify_other_sizes: bool,
     fullscreen_red_alert: bool,
+    store_location: String,
+    store_radius_km: u32,
+    store_stock_loading: bool,
+    store_stock_result: Option<StoreStockResult>,
+    store_stock_error: Option<String>,
     ntfy_topic: String,
     webhook_url: String,
     github_repo: String,
@@ -676,6 +714,10 @@ struct UiStatePayload {
     product_url: String,
     product_brand: String,
     product_name: String,
+    product_custom_name: String,
+    product_original_name: String,
+    product_group_tag: String,
+    product_pinned: bool,
     product_reference: String,
     product_color: String,
     color_variants: Vec<ColorVariant>,
@@ -717,6 +759,9 @@ struct SharedAppState {
     checks_failed: u64,
     last_latency_ms: Option<u64>,
     snapshots: HashMap<String, ProductSnapshot>,
+    store_stock_loading: bool,
+    store_stock_results: HashMap<String, StoreStockResult>,
+    store_stock_error: Option<String>,
     image_count_by_item: HashMap<String, usize>,
     attempted_image_urls: HashMap<String, Vec<String>>,
     image_seq_by_item: HashMap<String, u64>,
@@ -772,6 +817,9 @@ impl SharedAppState {
             checks_failed: 0,
             last_latency_ms: None,
             snapshots: HashMap::new(),
+            store_stock_loading: false,
+            store_stock_results: HashMap::new(),
+            store_stock_error: None,
             image_count_by_item: HashMap::new(),
             attempted_image_urls: HashMap::new(),
             image_seq_by_item: HashMap::new(),
@@ -849,22 +897,32 @@ impl SharedAppState {
                 let snoozed_remaining_secs = item
                     .snoozed_until_epoch
                     .and_then(|u| (u > now).then_some(u - now));
+                let original_name = snap
+                    .map(|s| s.name.clone())
+                    .or_else(|| (!item.label.is_empty()).then_some(item.label.clone()))
+                    .unwrap_or_else(|| tr(lang, "Yükleniyor...", "Loading...").to_string());
+                let display_name = if !item.custom_name.is_empty() {
+                    item.custom_name.clone()
+                } else {
+                    original_name.clone()
+                };
                 WatchlistItemUi {
                     id: item.id.clone(),
                     url: item.url.clone(),
                     brand: item.brand.clone(),
-                    name: snap
-                        .map(|s| s.name.clone())
-                        .or_else(|| (!item.label.is_empty()).then_some(item.label.clone()))
-                        .unwrap_or_else(|| {
-                            tr(lang, "Yükleniyor...", "Loading...").to_string()
-                        }),
+                    name: display_name,
+                    custom_name: item.custom_name.clone(),
+                    original_name,
+                    group_tag: item.group_tag.clone(),
+                    pinned: item.pinned,
+                    added_at_epoch: item.added_at_epoch,
                     reference: snap
                         .map(|s| s.display_reference.clone())
                         .unwrap_or_else(|| "—".to_string()),
                     color_name: snap
                         .map(|s| s.color_name.clone())
                         .unwrap_or_else(|| "—".to_string()),
+                    price_minor: snap.and_then(|s| s.price_minor).or(item.last_price_minor),
                     price_formatted: snap
                         .map(|s| s.price_formatted.clone())
                         .unwrap_or_else(|| "—".to_string()),
@@ -908,6 +966,10 @@ impl SharedAppState {
             product_url,
             product_brand,
             product_name,
+            product_custom_name,
+            product_original_name,
+            product_group_tag,
+            product_pinned,
             product_reference,
             product_color,
             product_price,
@@ -924,10 +986,19 @@ impl SharedAppState {
                 .unwrap_or(0);
             let seq = self.image_seq_by_item.get(&item.id).copied().unwrap_or(0);
             if let Some(snap) = active_snap {
+                let display_name = if !item.custom_name.is_empty() {
+                    item.custom_name.clone()
+                } else {
+                    snap.name.clone()
+                };
                 (
                     item.url.clone(),
                     item.brand.clone(),
+                    display_name,
+                    item.custom_name.clone(),
                     snap.name.clone(),
+                    item.group_tag.clone(),
+                    item.pinned,
                     snap.display_reference.clone(),
                     snap.color_name.clone(),
                     snap.price_formatted.clone(),
@@ -942,10 +1013,24 @@ impl SharedAppState {
                     snap.sizes.clone(),
                 )
             } else {
+                let orig = if !item.label.is_empty() {
+                    item.label.clone()
+                } else {
+                    tr(lang, "Ürün yükleniyor...", "Loading product...").to_string()
+                };
+                let display_name = if !item.custom_name.is_empty() {
+                    item.custom_name.clone()
+                } else {
+                    orig.clone()
+                };
                 (
                     item.url.clone(),
                     item.brand.clone(),
-                    tr(lang, "Ürün yükleniyor...", "Loading product...").to_string(),
+                    display_name,
+                    item.custom_name.clone(),
+                    orig,
+                    item.group_tag.clone(),
+                    item.pinned,
                     "—".to_string(),
                     "—".to_string(),
                     "—".to_string(),
@@ -961,6 +1046,10 @@ impl SharedAppState {
                 String::new(),
                 "Zara".to_string(),
                 tr(lang, "Henüz ürün seçilmedi", "No product selected").to_string(),
+                String::new(),
+                String::new(),
+                String::new(),
+                false,
                 "—".to_string(),
                 "—".to_string(),
                 "—".to_string(),
@@ -992,11 +1081,17 @@ impl SharedAppState {
                 "plum".to_string()
             },
             cutout_mode: self.config.cutout_mode.clone(),
+            watchlist_sort: self.config.watchlist_sort.clone(),
             onboarding_completed: self.config.onboarding_completed,
             status_label,
             global_paused: self.global_paused,
             is_checking: self.is_checking,
             sound_muted: self.config.sound_muted,
+            dnd_enabled: self.config.dnd_enabled,
+            dnd_start: self.config.dnd_start.clone(),
+            dnd_end: self.config.dnd_end.clone(),
+            dnd_active_now: self.config.is_dnd_active_now(),
+            launch_on_startup: self.config.launch_on_startup,
             alarm_ringing: self.alarm.is_ringing(),
             prevent_sleep: self.config.prevent_sleep,
             auto_open_on_target: self.config.auto_open_on_target,
@@ -1007,6 +1102,16 @@ impl SharedAppState {
             continuous_alarm: self.config.continuous_alarm,
             notify_other_sizes: self.config.notify_other_sizes,
             fullscreen_red_alert: self.config.fullscreen_red_alert,
+            store_location: self.config.store_location.clone(),
+            store_radius_km: self.config.store_radius_km,
+            store_stock_loading: self.store_stock_loading,
+            store_stock_result: self
+                .config
+                .active_item_id
+                .as_deref()
+                .and_then(|id| self.store_stock_results.get(id))
+                .cloned(),
+            store_stock_error: self.store_stock_error.clone(),
             ntfy_topic: self.config.ntfy_topic.clone(),
             webhook_url: self.config.webhook_url.clone(),
             github_repo: self.config.github_repo.clone(),
@@ -1016,6 +1121,10 @@ impl SharedAppState {
             product_url,
             product_brand,
             product_name: product_name.clone(),
+            product_custom_name,
+            product_original_name,
+            product_group_tag,
+            product_pinned,
             product_reference,
             product_color,
             color_variants: active_snap
@@ -1166,9 +1275,11 @@ fn spawn_polling_runtime(
             let tick_wake = Arc::clone(&wake_notify);
             tokio::spawn(async move {
                 let mut ticker = tokio::time::interval(Duration::from_secs(1));
+                let mut last_dnd_active = lock_state(&tick_state).config.is_dnd_active_now();
                 loop {
                     ticker.tick().await;
                     let mut expired_snooze = false;
+                    let mut dnd_changed = false;
                     let should_tick = {
                         let mut s = lock_state(&tick_state);
                         let now = now_epoch_secs();
@@ -1180,12 +1291,20 @@ fn spawn_polling_runtime(
                                 }
                             }
                         }
+                        let dnd_now = s.config.is_dnd_active_now();
+                        if dnd_now != last_dnd_active {
+                            last_dnd_active = dnd_now;
+                            dnd_changed = true;
+                            if dnd_now && s.alarm.is_ringing() {
+                                s.alarm.stop();
+                            }
+                        }
                         s.has_active_runnable_items() && !s.is_checking
                     };
                     if expired_snooze {
                         tick_wake.notify_one();
                     }
-                    if should_tick || expired_snooze {
+                    if should_tick || expired_snooze || dnd_changed {
                         let _ = tick_proxy.send_event(UserEvent::SyncUi);
                     }
                 }
@@ -1452,7 +1571,7 @@ fn spawn_polling_runtime(
                             s.last_check_time =
                                 Some(snapshot.fetched_at.format("%H:%M:%S").to_string());
 
-                            sound_muted = s.config.sound_muted;
+                            sound_muted = s.config.sound_muted || s.config.is_dnd_active_now();
                             continuous_alarm = s.config.continuous_alarm;
                             auto_open_on_target = s.config.auto_open_on_target;
                             auto_pause_on_target = s.config.auto_pause_on_target;
@@ -1699,7 +1818,7 @@ fn spawn_polling_runtime(
                             if s.has_active_runnable_items() {
                                 s.next_check_at = Some(Instant::now() + Duration::from_secs(delay));
                             }
-                            sound_muted = s.config.sound_muted;
+                            sound_muted = s.config.sound_muted || s.config.is_dnd_active_now();
                             ntfy_topic = s.config.ntfy_topic.clone();
                             webhook_url = s.config.webhook_url.clone();
                             s.push_log(
@@ -1753,6 +1872,7 @@ fn push_state_to_webview(webview: &WebView, state: &Arc<Mutex<SharedAppState>>) 
 fn main() {
     let mut config = AppConfig::load();
     config.normalize();
+    config.launch_on_startup = power::is_launch_on_startup_enabled();
 
     #[cfg(windows)]
     let Some(_instance_guard) = SingleInstanceGuard::acquire(&config.language) else {
@@ -1874,6 +1994,9 @@ fn main() {
     let ipc_proxy = proxy.clone();
     let ipc_wake = Arc::clone(&wake_notify);
     let ipc_rt = rt_handle.clone();
+    let store_client: Arc<tokio::sync::Mutex<Option<ZaraClient>>> =
+        Arc::new(tokio::sync::Mutex::new(None));
+    let ipc_store_client = Arc::clone(&store_client);
 
     let (initial_bg, initial_state_script) = {
         let payload = lock_state(&shared_state).to_ui_payload();
@@ -2330,12 +2453,152 @@ fn main() {
                     }
                     let _ = ipc_proxy.send_event(UserEvent::SyncUi);
                 }
+                IpcCommand::SetWatchlistSort { sort } => {
+                    let mut s = lock_state(&ipc_state);
+                    s.config.watchlist_sort = normalize_watchlist_sort(&sort);
+                    persist_config_snapshot(&s);
+                    let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                }
+                IpcCommand::ToggleItemPin { id } => {
+                    let mut s = lock_state(&ipc_state);
+                    if let Some(item) = s.config.watchlist.iter_mut().find(|w| w.id == id) {
+                        item.pinned = !item.pinned;
+                        persist_config_snapshot(&s);
+                    }
+                    let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                }
+                IpcCommand::UpdateItemMeta {
+                    id,
+                    custom_name,
+                    group_tag,
+                } => {
+                    let mut s = lock_state(&ipc_state);
+                    let lang = s.lang().to_string();
+                    if let Some(item) = s.config.watchlist.iter_mut().find(|w| w.id == id) {
+                        item.custom_name = sanitize_short_text(&custom_name, 80);
+                        item.group_tag = sanitize_short_text(&group_tag, 24);
+                        s.set_toast(tr(&lang, "Ürün bilgileri güncellendi", "Product details updated"));
+                        persist_config_snapshot(&s);
+                    }
+                    let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                }
+                IpcCommand::SaveDnd {
+                    enabled,
+                    start,
+                    end,
+                } => {
+                    let mut s = lock_state(&ipc_state);
+                    s.config.dnd_enabled = enabled;
+                    s.config.dnd_start = normalize_hhmm(&start, "01:00");
+                    s.config.dnd_end = normalize_hhmm(&end, "08:00");
+                    if s.config.is_dnd_active_now() && s.alarm.is_ringing() {
+                        s.alarm.stop();
+                    }
+                    persist_config_snapshot(&s);
+                    let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                }
+                IpcCommand::ToggleLaunchOnStartup => {
+                    let (next, lang) = {
+                        let s = lock_state(&ipc_state);
+                        (!s.config.launch_on_startup, s.lang().to_string())
+                    };
+                    match power::set_launch_on_startup(next) {
+                        Ok(()) => {
+                            let mut s = lock_state(&ipc_state);
+                            s.config.launch_on_startup = next;
+                            s.set_toast(if next {
+                                tr(&lang, "Windows açılışında başlatma açıldı", "Launch on startup enabled")
+                            } else {
+                                tr(&lang, "Windows açılışında başlatma kapatıldı", "Launch on startup disabled")
+                            });
+                            persist_config_snapshot(&s);
+                        }
+                        Err(err) => {
+                            let mut s = lock_state(&ipc_state);
+                            s.set_toast(format!("{}: {err}", tr(&lang, "Başlangıç ayarı hatası", "Startup error")));
+                        }
+                    }
+                    let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                }
+                IpcCommand::CheckNearbyStores {
+                    location,
+                    radius_km,
+                } => {
+                    let clean_loc = sanitize_short_text(&location, 64);
+                    let radius = radius_km.clamp(5, 100);
+                    let prep = {
+                        let mut s = lock_state(&ipc_state);
+                        let lang = s.lang().to_string();
+                        s.config.store_location = clean_loc.clone();
+                        s.config.store_radius_km = radius;
+                        persist_config_snapshot(&s);
+                        if clean_loc.is_empty() {
+                            s.set_toast(tr(&lang, "Şehir, semt veya enlem,boylam girin", "Enter a city, district, or lat,lng"));
+                            None
+                        } else if s.store_stock_loading {
+                            None
+                        } else if let Some(active_id) = s.config.active_item_id.clone() {
+                            if let Some(snap) = s.snapshots.get(&active_id).cloned() {
+                                s.store_stock_loading = true;
+                                s.store_stock_error = None;
+                                Some((active_id, snap, lang))
+                            } else {
+                                s.set_toast(tr(
+                                    &lang,
+                                    "Ürün verisi henüz yükleniyor, birkaç saniye sonra tekrar deneyin",
+                                    "Product data is still loading, please try again shortly",
+                                ));
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    };
+                    let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                    if let Some((item_id, snap, lang)) = prep {
+                        let st = Arc::clone(&ipc_state);
+                        let px = ipc_proxy.clone();
+                        let sc = Arc::clone(&ipc_store_client);
+                        ipc_rt.spawn(async move {
+                            let res = {
+                                let mut guard = sc.lock().await;
+                                if guard.is_none() {
+                                    *guard = ZaraClient::new().ok();
+                                }
+                                if let Some(ref client) = *guard {
+                                    client
+                                        .fetch_nearby_store_stock(&item_id, &snap, &clean_loc, radius, &lang)
+                                        .await
+                                } else {
+                                    Err(zara_stock_checker::zara::FetchError::Network(
+                                        "HTTP client unavailable".to_string(),
+                                    ))
+                                }
+                            };
+                            {
+                                let mut s = lock_state(&st);
+                                s.store_stock_loading = false;
+                                match res {
+                                    Ok(store_res) => {
+                                        s.store_stock_error = None;
+                                        s.store_stock_results.insert(item_id, store_res);
+                                    }
+                                    Err(err) => {
+                                        s.store_stock_error = Some(err.display_localized(&lang));
+                                    }
+                                }
+                            }
+                            let _ = px.send_event(UserEvent::SyncUi);
+                        });
+                    }
+                }
                 IpcCommand::RemoveProduct { id } => {
                     let mut was_red = false;
                     {
                         let mut s = lock_state(&ipc_state);
                         s.config.watchlist.retain(|w| w.id != id);
                         s.snapshots.remove(&id);
+                        s.store_stock_results.remove(&id);
                         write_image_cache(&ipc_cache).remove(&id);
                         s.image_count_by_item.remove(&id);
                         s.attempted_image_urls.remove(&id);

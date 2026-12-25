@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -113,8 +113,9 @@
       overflow: hidden;
     }
 
-    button, input { font: inherit; color: inherit; }
+    button, input, select { font: inherit; color: inherit; }
     button { cursor: pointer; border: none; background: none; }
+    select option { background: var(--surface); color: var(--text); }
     .tabular { font-variant-numeric: tabular-nums; }
     .mono { font-family: var(--font-mono); }
 
@@ -244,6 +245,58 @@
       flex-shrink: 0;
     }
     .sidebar-head span { font-size: 13px; font-weight: 600; }
+    .sidebar-controls {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      flex-shrink: 0;
+    }
+    .sidebar-search-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .sidebar-search-row .input { height: 31px; padding: 0 10px; font-size: 12px; }
+    .select-sm {
+      height: 31px;
+      padding: 0 8px;
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 11.5px;
+      outline: none;
+      cursor: pointer;
+    }
+    .select-sm:focus { border-color: var(--primary); }
+    .group-filter-bar {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+    .group-chip {
+      height: 23px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      font-size: 11px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: border-color var(--ease), color var(--ease), background var(--ease);
+    }
+    .group-chip:hover { color: var(--text); border-color: var(--border-strong); }
+    .group-chip.active {
+      border-color: var(--primary);
+      background: var(--target-pill-bg);
+      color: var(--primary);
+      font-weight: 600;
+    }
     .add-box {
       padding: 12px 14px;
       border-bottom: 1px solid var(--border);
@@ -284,6 +337,27 @@
       letter-spacing: 0.05em;
       text-transform: uppercase;
       color: var(--primary);
+    }
+    .watch-item-badges { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+    .watch-pin {
+      display: inline-flex;
+      align-items: center;
+      color: var(--primary);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+    }
+    .watch-tag {
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--muted);
+      max-width: 84px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .watch-flag { font-size: 10.5px; color: var(--muted); }
     .watch-name {
@@ -329,9 +403,53 @@
       max-height: 100%;
       object-fit: contain;
       display: block;
+      cursor: zoom-in;
       filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.44));
       animation: fadeScale 240ms cubic-bezier(0.22, 1, 0.36, 1);
     }
+    .stage-zoom-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      background: var(--stage-ctrl-bg);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: color var(--ease), border-color var(--ease), background var(--ease);
+    }
+    .stage-zoom-btn:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface-elevated); }
+    .product-title-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .product-orig-name {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .meta-edit-box {
+      margin-top: 10px;
+      padding: 10px 11px;
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      animation: panelIn 160ms ease-out;
+    }
+    .meta-edit-box .input { height: 32px; font-size: 12px; }
+    .btn-secondary.active-pin { border-color: var(--primary); color: var(--primary); }
     .stage-nav {
       position: absolute;
       inset: auto 12px 12px 12px;
@@ -435,19 +553,24 @@
       position: relative;
       display: flex;
       align-items: center;
-      gap: 4px;
-      padding: 0 18px;
+      gap: 2px;
+      padding: 0 16px;
       height: 50px;
       border-bottom: 1px solid var(--border);
       flex-shrink: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
     }
+    .tab-bar::-webkit-scrollbar { display: none; }
     .tab-btn {
       position: relative;
       height: 100%;
-      padding: 0 13px;
+      padding: 0 11px;
       font-size: 13px;
       font-weight: 500;
       color: var(--muted);
+      white-space: nowrap;
+      flex-shrink: 0;
       transition: color var(--ease);
     }
     .tab-btn:hover { color: var(--text); }
@@ -842,6 +965,173 @@
     }
     .update-card-actions .btn-primary { flex: 1; }
 
+    .dnd-times-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 8px;
+      align-items: end;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+    .dnd-times-row .input { height: 32px; padding: 0 8px; font-size: 12px; }
+    .dnd-times-row .field-label { margin-bottom: 4px; font-size: 11px; }
+
+    .stores-toolbar {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .stores-toolbar .input { height: 36px; flex: 1; }
+    .stores-toolbar .select-sm { height: 36px; }
+    .store-quick-cities {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .store-notice {
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.45;
+      margin-bottom: 12px;
+    }
+    .store-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .store-card {
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .store-card-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .store-name { font-size: 13px; font-weight: 600; color: var(--text); }
+    .store-dist { font-size: 11.5px; color: var(--primary); font-weight: 600; flex-shrink: 0; }
+    .store-addr { font-size: 11.5px; color: var(--muted); }
+    .store-sizes-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+    .store-card-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 2px;
+    }
+
+    .drop-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 55;
+      background: var(--backdrop);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px;
+      pointer-events: none;
+    }
+    .drop-card {
+      width: min(460px, 100%);
+      padding: 36px 28px;
+      border-radius: 20px;
+      background: var(--surface);
+      border: 1.5px dashed var(--primary);
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      animation: fadeScale 150ms ease-out;
+    }
+    .drop-card strong { font-size: 16px; color: var(--text); }
+    .drop-card span { font-size: 12.5px; color: var(--muted); }
+
+    .lightbox-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 58;
+      background: rgba(8, 6, 8, 0.90);
+      backdrop-filter: blur(6px);
+      display: flex;
+      flex-direction: column;
+      animation: fadeScale 160ms ease-out;
+    }
+    .lightbox-bar {
+      height: 54px;
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .lightbox-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 55%;
+    }
+    .lightbox-tools { display: flex; align-items: center; gap: 8px; }
+    .lightbox-stage {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      user-select: none;
+    }
+    .lightbox-img {
+      max-width: 88vw;
+      max-height: 82vh;
+      object-fit: contain;
+      transform-origin: center center;
+      transition: transform 90ms ease-out;
+      filter: drop-shadow(0 24px 44px rgba(0, 0, 0, 0.55));
+      cursor: zoom-in;
+      -webkit-user-drag: none;
+    }
+    .lightbox-img.zoomed { cursor: grab; }
+    .lightbox-img.dragging { cursor: grabbing; transition: none; }
+    .lightbox-nav-btn {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      background: var(--stage-ctrl-bg);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      font-size: 20px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .lightbox-nav-btn:hover { background: var(--surface-elevated); }
+    .lightbox-nav-prev { left: 20px; }
+    .lightbox-nav-next { right: 20px; }
+
     .toast {
       position: fixed;
       bottom: 50px;
@@ -900,6 +1190,19 @@
             <button type="button" class="btn btn-ghost btn-sm" id="btn-add-cancel">Cancel</button>
           </div>
         </div>
+        <div class="sidebar-controls">
+          <div class="sidebar-search-row">
+            <input type="search" class="input" id="wl-search-input" placeholder="Search..." />
+            <select class="select-sm" id="wl-sort-select" aria-label="Sort">
+              <option value="added_desc" id="opt-sort-newest">Newest</option>
+              <option value="added_asc" id="opt-sort-oldest">Oldest</option>
+              <option value="price_asc" id="opt-sort-pasc">Price ↑</option>
+              <option value="price_desc" id="opt-sort-pdesc">Price ↓</option>
+              <option value="stock" id="opt-sort-stock">In Stock</option>
+            </select>
+          </div>
+          <div class="group-filter-bar" id="group-filter-bar" hidden></div>
+        </div>
         <div class="watchlist-scroll" id="watchlist-scroll"></div>
       </aside>
 
@@ -907,6 +1210,9 @@
       <section class="card product-card">
         <div class="stage" id="product-stage">
           <img id="product-img" class="cutout-img" alt="" referrerpolicy="no-referrer" hidden />
+          <button type="button" class="stage-zoom-btn" id="btn-stage-zoom" title="Zoom" hidden>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+          </button>
           <div class="product-placeholder" id="product-placeholder">
             <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M20.38 3.46L16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>
             <span id="placeholder-text">Only plain white-background photos are loaded and cleaned here.</span>
@@ -919,7 +1225,23 @@
         </div>
 
         <div>
-          <h1 class="product-title" id="product-name">No product selected</h1>
+          <div class="product-title-row">
+            <div style="min-width:0; flex:1;">
+              <h1 class="product-title" id="product-name">No product selected</h1>
+              <div class="product-orig-name" id="product-orig-name" hidden></div>
+            </div>
+            <button type="button" class="icon-btn" id="btn-edit-meta" style="width:28px;height:28px;flex-shrink:0" title="Rename / Tag" disabled>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+            </button>
+          </div>
+          <div class="meta-edit-box" id="meta-edit-box" hidden>
+            <input type="text" class="input" id="meta-name-input" maxlength="80" placeholder="Custom name (optional)" />
+            <input type="text" class="input" id="meta-tag-input" maxlength="24" placeholder="Group / tag (e.g. Winter, Gift)" />
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-meta-save">Save</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-meta-cancel">Cancel</button>
+            </div>
+          </div>
           <div class="product-meta tabular">
             <span id="product-brand">—</span>
             <span>·</span>
@@ -928,12 +1250,14 @@
             <span id="product-color">—</span>
             <span>·</span>
             <span class="product-price" id="product-price">—</span>
+            <span class="watch-tag" id="product-tag-badge" hidden></span>
           </div>
           <div class="color-variants" id="color-variants" hidden>
             <div class="color-swatches" id="color-swatches"></div>
             <span class="color-variant-hint" id="color-variant-hint"></span>
           </div>
           <div class="item-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-item-pin">Pin</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btn-item-pause">Pause</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btn-item-snooze">Snooze 30m</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btn-item-purchased">Purchased</button>
@@ -951,6 +1275,7 @@
         <nav class="tab-bar" role="tablist">
           <button type="button" class="tab-btn active" data-tab="sizes" id="tab-btn-sizes">Sizes</button>
           <button type="button" class="tab-btn" data-tab="prices" id="tab-btn-prices">Prices</button>
+          <button type="button" class="tab-btn" data-tab="stores" id="tab-btn-stores">Stores</button>
           <button type="button" class="tab-btn" data-tab="schedule" id="tab-btn-schedule">Schedule</button>
           <button type="button" class="tab-btn" data-tab="activity" id="tab-btn-activity">Activity</button>
           <span class="tab-indicator" id="tab-indicator"></span>
@@ -974,6 +1299,29 @@
           <div class="tab-panel" id="panel-prices" hidden>
             <p class="section-hint" id="prices-hint">Recorded price changes for the selected product</p>
             <div class="diag-list tabular" id="prices-list"></div>
+          </div>
+
+          <!-- Physical Stores Tab -->
+          <div class="tab-panel" id="panel-stores" hidden>
+            <p class="section-hint" id="stores-hint">Search nearby physical Zara stores for the selected product</p>
+            <div class="stores-toolbar">
+              <input type="text" class="input" id="store-loc-input" placeholder="City, district or lat,lng (e.g. İstanbul, Kadıköy)" />
+              <select class="select-sm tabular" id="store-radius-select">
+                <option value="10">10 km</option>
+                <option value="25" selected>25 km</option>
+                <option value="50">50 km</option>
+                <option value="100">100 km</option>
+              </select>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-check-stores" style="height:36px;padding:0 14px">Search</button>
+            </div>
+            <div class="store-quick-cities">
+              <button type="button" class="group-chip" data-quick-city="İstanbul">İstanbul</button>
+              <button type="button" class="group-chip" data-quick-city="Ankara">Ankara</button>
+              <button type="button" class="group-chip" data-quick-city="İzmir">İzmir</button>
+              <button type="button" class="group-chip" data-quick-city="Bursa">Bursa</button>
+              <button type="button" class="group-chip" data-quick-city="Antalya">Antalya</button>
+            </div>
+            <div id="stores-results"></div>
           </div>
 
           <!-- Schedule & Health Tab -->
@@ -1007,6 +1355,7 @@
       <span id="footer-disclaimer">Unofficial app · Not affiliated with Zara or Inditex</span>
       <span class="footer-right tabular">
         <span class="update-link" id="update-banner" hidden></span>
+        <span id="footer-dnd" hidden></span>
         <span id="footer-state">Idle</span>
         <span>·</span>
         <span id="engine-text">Direct</span>
@@ -1103,7 +1452,7 @@
       <div class="drawer-head">
         <div>
           <h2 id="st-heading">Settings</h2>
-          <span class="mono" id="st-version" style="font-size:11.5px; color:var(--muted);">v1.0.4</span>
+          <span class="mono" id="st-version" style="font-size:11.5px; color:var(--muted);">v1.0.5</span>
         </div>
         <button type="button" class="icon-btn" id="btn-close-settings">✕</button>
       </div>
@@ -1118,6 +1467,13 @@
           <div class="toggle-item" id="tg-sleep"><div class="toggle-copy"><strong id="tg-sleep-t">Keep PC awake</strong><span id="tg-sleep-d">Prevent sleep while active</span></div><span class="switch" id="sw-sleep"></span></div>
           <div class="toggle-item" id="tg-autoopen"><div class="toggle-copy"><strong id="tg-ao-t">Auto-open product page</strong><span id="tg-ao-d">Open browser on target restock</span></div><span class="switch" id="sw-autoopen"></span></div>
           <div class="toggle-item" id="tg-autopause"><div class="toggle-copy"><strong id="tg-ap-t">Auto-pause after target alert</strong><span id="tg-ap-d">Pause item after catching stock</span></div><span class="switch" id="sw-autopause"></span></div>
+          <div class="toggle-item" id="tg-dnd"><div class="toggle-copy"><strong id="tg-dnd-t">Do Not Disturb schedule</strong><span id="tg-dnd-d">Mute sounds automatically during quiet hours</span></div><span class="switch" id="sw-dnd"></span></div>
+          <div class="dnd-times-row" id="dnd-times-row" hidden>
+            <div><label class="field-label" for="dnd-start-input" id="dnd-lbl-start">From</label><input type="time" class="input tabular" id="dnd-start-input" value="01:00" /></div>
+            <div><label class="field-label" for="dnd-end-input" id="dnd-lbl-end">Until</label><input type="time" class="input tabular" id="dnd-end-input" value="08:00" /></div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-save-dnd" style="height:32px">Save</button>
+          </div>
+          <div class="toggle-item" id="tg-startup"><div class="toggle-copy"><strong id="tg-start-t">Launch on Windows startup</strong><span id="tg-start-d">Start automatically when signing in to Windows</span></div><span class="switch" id="sw-startup"></span></div>
           <div class="toggle-item" id="tg-minimized"><div class="toggle-copy"><strong id="tg-min-t">Start minimized to tray</strong><span id="tg-min-d">Launch quietly in Windows system tray</span></div><span class="switch" id="sw-minimized"></span></div>
           <div class="toggle-item" id="tg-updates"><div class="toggle-copy"><strong id="tg-upd-t">Automatic update check</strong><span id="tg-upd-d">Check GitHub Releases for new versions</span></div><span class="switch" id="sw-updates"></span></div>
         </div>
@@ -1203,6 +1559,32 @@
     </div>
   </div>
 
+  <div class="drop-overlay" id="drop-overlay" hidden>
+    <div class="drop-card">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="color:var(--primary)"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <strong id="drop-title">Drop Zara product link here</strong>
+      <span id="drop-sub">Adds the product directly to your watchlist</span>
+    </div>
+  </div>
+
+  <div class="lightbox-overlay" id="lightbox-overlay" hidden>
+    <div class="lightbox-bar">
+      <span class="lightbox-title" id="lb-title">—</span>
+      <div class="lightbox-tools tabular">
+        <span id="lb-counter" style="font-size:12px;color:var(--muted)">1 / 1</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-lb-out">−</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-lb-reset">100%</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-lb-in">+</button>
+        <button type="button" class="icon-btn" id="btn-lb-close" style="width:30px;height:30px">✕</button>
+      </div>
+    </div>
+    <div class="lightbox-stage" id="lb-stage">
+      <button type="button" class="lightbox-nav-btn lightbox-nav-prev" id="btn-lb-prev" hidden>‹</button>
+      <img id="lb-img" class="lightbox-img" alt="" referrerpolicy="no-referrer" />
+      <button type="button" class="lightbox-nav-btn lightbox-nav-next" id="btn-lb-next" hidden>›</button>
+    </div>
+  </div>
+
   <div class="toast" id="toast" hidden></div>
 
   <script>
@@ -1219,6 +1601,20 @@
       var currentGalleryIdx = 0;
       var currentImageKey = '';
       var dismissedUpdateTag = '';
+      var wlSearchQuery = '';
+      var wlGroupFilter = '';
+      var internalDrag = false;
+      var dragDepth = 0;
+      var lbOpen = false;
+      var lbZoom = 1;
+      var lbPanX = 0;
+      var lbPanY = 0;
+      var lbDragging = false;
+      var lbDragMoved = false;
+      var lbStartX = 0;
+      var lbStartY = 0;
+      var lbOrigX = 0;
+      var lbOrigY = 0;
 
       var I18N = {
         en: {
@@ -1242,8 +1638,44 @@
           remove: 'Remove',
           tabSizes: 'Sizes',
           tabPrices: 'Prices',
+          tabStores: 'Stores',
           tabSchedule: 'Schedule',
           tabActivity: 'Activity',
+          searchPlaceholder: 'Search products…',
+          sortNewest: 'Newest',
+          sortOldest: 'Oldest',
+          sortPriceAsc: 'Price ↑',
+          sortPriceDesc: 'Price ↓',
+          sortStock: 'In Stock',
+          groupAll: 'All',
+          noFilterMatch: 'No products match this filter.',
+          pin: 'Pin',
+          unpin: 'Unpin',
+          pinnedBadge: 'PIN',
+          editMetaTitle: 'Rename / Tag',
+          customNamePh: 'Custom product name (leave empty for original)',
+          groupTagPh: 'Group / tag (e.g. Winter, Gift)',
+          zoomTitle: 'Zoom image',
+          dropTitle: 'Drop Zara product link here',
+          dropSub: 'Adds the product directly to your watchlist',
+          dropInvalid: 'Drop a valid https://www.zara.com/... product link',
+          tgDndT: 'Do Not Disturb schedule',
+          tgDndD: 'Mute sounds automatically during quiet hours',
+          dndFrom: 'From',
+          dndUntil: 'Until',
+          dndActiveFooter: 'DND {s}–{e}',
+          tgStartT: 'Launch on Windows startup',
+          tgStartD: 'Start automatically when signing in to Windows',
+          storesHint: 'On-demand check for nearby physical Zara stores',
+          storeLocPh: 'City, district or lat,lng (e.g. İstanbul, Kadıköy)',
+          storeSearchBtn: 'Search',
+          storeSearching: 'Searching nearby Zara stores…',
+          storeEmptyPrompt: 'Enter a city or district above and click Search.',
+          storeNoResults: 'No stores found within the selected radius.',
+          storeOpenMaps: 'Maps',
+          storeOpenZara: 'Open on Zara',
+          storeCheckedMeta: '{loc} · {time}',
+          storeUnits: '{n} left',
           sizesHint: 'Click any size to mark it as a critical red-alert target',
           pricesHint: 'Recorded price history for the selected product',
           scheduleHint: 'Sequential checks with ±20% jitter across active products',
@@ -1359,8 +1791,44 @@
           remove: 'Kaldır',
           tabSizes: 'Bedenler',
           tabPrices: 'Fiyatlar',
+          tabStores: 'Mağazalar',
           tabSchedule: 'Zamanlama',
           tabActivity: 'Hareketler',
+          searchPlaceholder: 'Ürün ara…',
+          sortNewest: 'En Yeni',
+          sortOldest: 'En Eski',
+          sortPriceAsc: 'Fiyat ↑',
+          sortPriceDesc: 'Fiyat ↓',
+          sortStock: 'Stokta',
+          groupAll: 'Tümü',
+          noFilterMatch: 'Filtreyle eşleşen ürün yok.',
+          pin: 'Sabitle',
+          unpin: 'Sabitlemeyi Kaldır',
+          pinnedBadge: 'SABİT',
+          editMetaTitle: 'İsim / Etiket Düzenle',
+          customNamePh: 'Özel ürün ismi (boş bırakılırsa orijinal)',
+          groupTagPh: 'Grup / etiket (örn. Kışlık, Hediye)',
+          zoomTitle: 'Görseli büyüt',
+          dropTitle: 'Zara ürün linkini buraya bırakın',
+          dropSub: 'Ürün doğrudan takip listenize eklenir',
+          dropInvalid: 'Geçerli bir https://www.zara.com/... linki bırakın',
+          tgDndT: 'Rahatsız Etme zamanlayıcısı',
+          tgDndD: 'Belirlenen saatlerde sesi otomatik kapatır',
+          dndFrom: 'Başlangıç',
+          dndUntil: 'Bitiş',
+          dndActiveFooter: 'Sessiz {s}–{e}',
+          tgStartT: 'Windows açılışında başlat',
+          tgStartD: 'Bilgisayar açıldığında otomatik başlar',
+          storesHint: 'Seçili ürün için yakındaki fiziksel Zara mağazalarını sorgular',
+          storeLocPh: 'Şehir, semt veya enlem,boylam (örn. İstanbul, Kadıköy)',
+          storeSearchBtn: 'Mağazaları Ara',
+          storeSearching: 'Yakındaki Zara mağazaları aranıyor…',
+          storeEmptyPrompt: 'Yukarıya bir şehir veya semt yazıp Mağazaları Ara tuşuna basın.',
+          storeNoResults: 'Seçilen yarıçapta mağaza bulunamadı.',
+          storeOpenMaps: 'Haritada Aç',
+          storeOpenZara: "Zara'da Aç",
+          storeCheckedMeta: '{loc} · {time}',
+          storeUnits: '{n} adet',
           sizesHint: 'Kırmızı alarm hedefi yapmak için bedene tıklayın',
           pricesHint: 'Seçili ürün için kaydedilen fiyat geçmişi',
           scheduleHint: 'Aktif ürünler sırayla ve ±%20 rastgele sapmayla kontrol edilir',
@@ -2113,26 +2581,29 @@
         var itemId = state.active_item_id || '';
         var mode = getCutoutMode();
 
+        var zoomBtn = document.getElementById('btn-stage-zoom');
         if (!itemId || !seq || count === 0) {
-          imgEl.hidden = true; placeholder.hidden = false; nav.hidden = true;
+          imgEl.hidden = true; placeholder.hidden = false; nav.hidden = true; zoomBtn.hidden = true;
           return;
         }
         prepareGallery(itemId, seq, count);
         var g = galleries[itemId + ':' + seq + ':' + mode];
         var list = g && g.urls.length ? g.urls : (g && g.ready && g.raw ? [g.raw] : []);
         if (!list.length) {
-          imgEl.hidden = true; placeholder.hidden = false; nav.hidden = true;
+          imgEl.hidden = true; placeholder.hidden = false; nav.hidden = true; zoomBtn.hidden = true;
           return;
         }
         if (currentGalleryIdx >= list.length) currentGalleryIdx = 0;
         nav.hidden = (list.length <= 1);
         document.getElementById('stage-counter').textContent = (currentGalleryIdx + 1) + ' / ' + list.length;
+        document.getElementById('btn-stage-zoom').hidden = false;
         var key = itemId + ':' + seq + ':' + mode + ':' + currentGalleryIdx + ':' + list.length;
         if (key === currentImageKey && !imgEl.hidden) return;
         currentImageKey = key;
         imgEl.src = list[currentGalleryIdx];
         imgEl.hidden = false;
         placeholder.hidden = true;
+        if (lbOpen) syncLightboxImage();
       }
 
       function stepGallery(delta) {
@@ -2154,7 +2625,7 @@
       }
 
       function switchTab(name) {
-        ['sizes', 'prices', 'schedule', 'activity'].forEach(function (k) {
+        ['sizes', 'prices', 'stores', 'schedule', 'activity'].forEach(function (k) {
           document.getElementById('tab-btn-' + k).classList.toggle('active', k === name);
           var p = document.getElementById('panel-' + k);
           if (k === name) {
@@ -2176,6 +2647,7 @@
       var lastCutoutMode = '';
       var lastSizesKey = '';
       var lastPricesKey = '';
+      var lastStoresKey = '';
       var lastLogsKey = '';
 
       function applyStaticText() {
@@ -2191,12 +2663,31 @@
         document.getElementById('btn-item-remove').textContent = t('remove');
         document.getElementById('btn-item-purchased').textContent = t('purchased');
 
+        document.getElementById('wl-search-input').placeholder = t('searchPlaceholder');
+        document.getElementById('opt-sort-newest').textContent = t('sortNewest');
+        document.getElementById('opt-sort-oldest').textContent = t('sortOldest');
+        document.getElementById('opt-sort-pasc').textContent = t('sortPriceAsc');
+        document.getElementById('opt-sort-pdesc').textContent = t('sortPriceDesc');
+        document.getElementById('opt-sort-stock').textContent = t('sortStock');
+        document.getElementById('btn-edit-meta').title = t('editMetaTitle');
+        document.getElementById('meta-name-input').placeholder = t('customNamePh');
+        document.getElementById('meta-tag-input').placeholder = t('groupTagPh');
+        document.getElementById('btn-meta-save').textContent = t('save');
+        document.getElementById('btn-meta-cancel').textContent = t('cancel');
+        document.getElementById('btn-stage-zoom').title = t('zoomTitle');
+        document.getElementById('drop-title').textContent = t('dropTitle');
+        document.getElementById('drop-sub').textContent = t('dropSub');
+
         document.getElementById('tab-btn-sizes').textContent = t('tabSizes');
         document.getElementById('tab-btn-prices').textContent = t('tabPrices');
+        document.getElementById('tab-btn-stores').textContent = t('tabStores');
         document.getElementById('tab-btn-schedule').textContent = t('tabSchedule');
         document.getElementById('tab-btn-activity').textContent = t('tabActivity');
         document.getElementById('sizes-hint').textContent = t('sizesHint');
         document.getElementById('prices-hint').textContent = t('pricesHint');
+        document.getElementById('stores-hint').textContent = t('storesHint');
+        document.getElementById('store-loc-input').placeholder = t('storeLocPh');
+        document.getElementById('btn-check-stores').textContent = t('storeSearchBtn');
         document.getElementById('schedule-hint').textContent = t('scheduleHint');
         document.getElementById('btn-check-now').textContent = t('checkNow');
         document.getElementById('diag-lbl-last').textContent = t('diagLast');
@@ -2254,6 +2745,11 @@
         document.getElementById('tg-sleep-t').textContent = t('tgSleepT'); document.getElementById('tg-sleep-d').textContent = t('tgSleepD');
         document.getElementById('tg-ao-t').textContent = t('tgAoT'); document.getElementById('tg-ao-d').textContent = t('tgAoD');
         document.getElementById('tg-ap-t').textContent = t('tgApT'); document.getElementById('tg-ap-d').textContent = t('tgApD');
+        document.getElementById('tg-dnd-t').textContent = t('tgDndT'); document.getElementById('tg-dnd-d').textContent = t('tgDndD');
+        document.getElementById('dnd-lbl-start').textContent = t('dndFrom');
+        document.getElementById('dnd-lbl-end').textContent = t('dndUntil');
+        document.getElementById('btn-save-dnd').textContent = t('save');
+        document.getElementById('tg-start-t').textContent = t('tgStartT'); document.getElementById('tg-start-d').textContent = t('tgStartD');
         document.getElementById('tg-min-t').textContent = t('tgMinT'); document.getElementById('tg-min-d').textContent = t('tgMinD');
         document.getElementById('tg-upd-t').textContent = t('tgUpdT'); document.getElementById('tg-upd-d').textContent = t('tgUpdD');
         document.getElementById('btn-save-remote').textContent = t('save');
@@ -2319,13 +2815,93 @@
           updateObStepUI();
         }
 
-        // Watchlist (rebuild only when content, selection, or language changes)
+        // Watchlist (sort + search + group filter + pinned items always on top)
         var wl = state.watchlist || [];
-        var wlKey = curLang + '|' + (state.active_item_id || '') + '|' + wl.map(function (it) {
-          return it.id + ':' + it.brand + ':' + it.name + ':' + (it.color_name || '') + ':' + (it.price_formatted || '') + ':' + (it.paused ? 1 : 0) + ':' + (it.purchased ? 1 : 0) + ':' + (it.snoozed_remaining_secs ? 1 : 0);
+        var sortMode = state.watchlist_sort || 'added_desc';
+        var sortSel = document.getElementById('wl-sort-select');
+        if (sortSel && sortSel.value !== sortMode) sortSel.value = sortMode;
+
+        var tagsSet = [];
+        wl.forEach(function (it) {
+          var tg = (it.group_tag || '').trim();
+          if (tg && tagsSet.indexOf(tg) === -1) tagsSet.push(tg);
+        });
+        if (wlGroupFilter && tagsSet.indexOf(wlGroupFilter) === -1) wlGroupFilter = '';
+
+        var wlKey = curLang + '|' + sortMode + '|' + wlSearchQuery + '|' + wlGroupFilter + '|' + (state.active_item_id || '') + '|' + wl.map(function (it) {
+          return [it.id, it.brand, it.name, it.custom_name || '', it.group_tag || '', it.pinned ? 1 : 0, it.added_at_epoch || 0, it.price_minor || 0, it.in_stock_count || 0, it.color_name || '', it.price_formatted || '', it.paused ? 1 : 0, it.purchased ? 1 : 0, it.snoozed_remaining_secs ? 1 : 0].join(':');
         }).join('\n');
         if (wlKey !== lastWatchlistKey) {
           lastWatchlistKey = wlKey;
+
+          var gfBar = document.getElementById('group-filter-bar');
+          gfBar.innerHTML = '';
+          if (tagsSet.length > 0) {
+            gfBar.hidden = false;
+            var allBtn = document.createElement('button');
+            allBtn.type = 'button';
+            allBtn.className = 'group-chip' + (wlGroupFilter === '' ? ' active' : '');
+            allBtn.textContent = t('groupAll');
+            allBtn.addEventListener('click', function () {
+              wlGroupFilter = '';
+              lastWatchlistKey = '';
+              if (currentState) renderState(currentState);
+            });
+            gfBar.appendChild(allBtn);
+            tagsSet.forEach(function (tg) {
+              var ch = document.createElement('button');
+              ch.type = 'button';
+              ch.className = 'group-chip' + (wlGroupFilter === tg ? ' active' : '');
+              ch.textContent = tg;
+              ch.addEventListener('click', function () {
+                wlGroupFilter = (wlGroupFilter === tg) ? '' : tg;
+                lastWatchlistKey = '';
+                if (currentState) renderState(currentState);
+              });
+              gfBar.appendChild(ch);
+            });
+          } else {
+            gfBar.hidden = true;
+          }
+
+          var q = wlSearchQuery.trim().toLowerCase();
+          var indexed = wl.map(function (it, idx) { return { item: it, idx: idx }; });
+          var filtered = indexed.filter(function (entry) {
+            var it = entry.item;
+            if (wlGroupFilter && (it.group_tag || '').trim() !== wlGroupFilter) return false;
+            if (!q) return true;
+            var hay = [it.name, it.original_name, it.custom_name, it.group_tag, it.color_name, it.reference, it.brand].join(' ').toLowerCase();
+            return hay.indexOf(q) !== -1;
+          });
+          filtered.sort(function (a, b) {
+            var ia = a.item, ib = b.item;
+            if (!!ia.pinned !== !!ib.pinned) return ia.pinned ? -1 : 1;
+            if (sortMode === 'price_asc') {
+              var pa = (typeof ia.price_minor === 'number' && ia.price_minor > 0) ? ia.price_minor : Number.MAX_SAFE_INTEGER;
+              var pb = (typeof ib.price_minor === 'number' && ib.price_minor > 0) ? ib.price_minor : Number.MAX_SAFE_INTEGER;
+              if (pa !== pb) return pa - pb;
+            } else if (sortMode === 'price_desc') {
+              var pa2 = (typeof ia.price_minor === 'number' && ia.price_minor > 0) ? ia.price_minor : -1;
+              var pb2 = (typeof ib.price_minor === 'number' && ib.price_minor > 0) ? ib.price_minor : -1;
+              if (pa2 !== pb2) return pb2 - pa2;
+            } else if (sortMode === 'stock') {
+              var sa = ia.in_stock_count || 0;
+              var sb = ib.in_stock_count || 0;
+              if (sa !== sb) return sb - sa;
+            } else if (sortMode === 'added_asc') {
+              var ta = ia.added_at_epoch || a.idx;
+              var tb = ib.added_at_epoch || b.idx;
+              if (ta !== tb) return ta - tb;
+              return a.idx - b.idx;
+            } else {
+              var ta2 = ia.added_at_epoch || a.idx;
+              var tb2 = ib.added_at_epoch || b.idx;
+              if (ta2 !== tb2) return tb2 - ta2;
+              return b.idx - a.idx;
+            }
+            return a.idx - b.idx;
+          });
+
           var wlBox = document.getElementById('watchlist-scroll');
           wlBox.innerHTML = '';
           if (wl.length === 0) {
@@ -2333,22 +2909,44 @@
             emp.className = 'empty-list';
             emp.textContent = t('emptyWatchlist');
             wlBox.appendChild(emp);
+          } else if (filtered.length === 0) {
+            var nom = document.createElement('div');
+            nom.className = 'empty-list';
+            nom.textContent = t('noFilterMatch');
+            wlBox.appendChild(nom);
           } else {
-            wl.forEach(function (item) {
+            filtered.forEach(function (entry) {
+              var item = entry.item;
               var b = document.createElement('button');
               b.type = 'button';
               b.className = 'watch-item' + (item.id === state.active_item_id ? ' active' : '');
               b.addEventListener('click', function () {
                 currentGalleryIdx = 0;
                 currentImageKey = '';
+                document.getElementById('meta-edit-box').hidden = true;
                 send({ cmd: 'select_product', id: item.id });
               });
               var top = document.createElement('div');
               top.className = 'watch-item-top';
+              var leftB = document.createElement('span');
+              leftB.className = 'watch-item-badges';
               var br = document.createElement('span');
               br.className = 'watch-brand';
               br.textContent = item.brand;
-              top.appendChild(br);
+              leftB.appendChild(br);
+              if (item.pinned) {
+                var pn = document.createElement('span');
+                pn.className = 'watch-pin';
+                pn.textContent = '· ' + t('pinnedBadge');
+                leftB.appendChild(pn);
+              }
+              if (item.group_tag) {
+                var tg = document.createElement('span');
+                tg.className = 'watch-tag';
+                tg.textContent = item.group_tag;
+                leftB.appendChild(tg);
+              }
+              top.appendChild(leftB);
               if (item.purchased || item.paused || item.snoozed_remaining_secs) {
                 var fl = document.createElement('span');
                 fl.className = 'watch-flag';
@@ -2371,13 +2969,33 @@
 
         // Active product header
         document.getElementById('product-name').textContent = state.product_name || t('noProduct');
+        var origEl = document.getElementById('product-orig-name');
+        if (state.product_custom_name && state.product_original_name && state.product_custom_name !== state.product_original_name) {
+          origEl.textContent = state.product_original_name;
+          origEl.hidden = false;
+        } else {
+          origEl.hidden = true;
+        }
         document.getElementById('product-brand').textContent = state.product_brand || '—';
         document.getElementById('product-ref').textContent = state.product_reference || '—';
         document.getElementById('product-color').textContent = state.product_color || '—';
         document.getElementById('product-price').textContent = state.product_price || '—';
+        var tagBadge = document.getElementById('product-tag-badge');
+        if (state.product_group_tag) {
+          tagBadge.textContent = state.product_group_tag;
+          tagBadge.hidden = false;
+        } else {
+          tagBadge.hidden = true;
+        }
 
         var activeObj = wl.find(function (x) { return x.id === state.active_item_id; });
         var hasActive = !!activeObj;
+        document.getElementById('btn-edit-meta').disabled = !hasActive;
+        if (!hasActive) document.getElementById('meta-edit-box').hidden = true;
+        var pinBtn = document.getElementById('btn-item-pin');
+        pinBtn.disabled = !hasActive;
+        pinBtn.textContent = (activeObj && activeObj.pinned) ? t('unpin') : t('pin');
+        pinBtn.classList.toggle('active-pin', !!(activeObj && activeObj.pinned));
         document.getElementById('btn-item-pause').disabled = !hasActive;
         document.getElementById('btn-item-snooze').disabled = !hasActive;
         document.getElementById('btn-item-purchased').disabled = !hasActive || activeObj.purchased;
@@ -2520,6 +3138,117 @@
           }
         }
 
+        // Physical Stores Tab
+        var locInput = document.getElementById('store-loc-input');
+        if (document.activeElement !== locInput && !locInput.value && state.store_location) {
+          locInput.value = state.store_location;
+        }
+        var radSel = document.getElementById('store-radius-select');
+        if (document.activeElement !== radSel && state.store_radius_km) {
+          radSel.value = String(state.store_radius_km);
+        }
+        document.getElementById('btn-check-stores').disabled = !hasActive || !!state.store_stock_loading;
+
+        var sRes = state.store_stock_result || null;
+        var sKey = curLang + '|' + (state.active_item_id || '') + '|' + (state.store_stock_loading ? 1 : 0) + '|' + (state.store_stock_error || '') + '|' + (sRes ? (sRes.checked_at + ':' + sRes.stores.length + ':' + (sRes.notice || '')) : 'none');
+        if (sKey !== lastStoresKey) {
+          lastStoresKey = sKey;
+          var sBox = document.getElementById('stores-results');
+          sBox.innerHTML = '';
+          if (state.store_stock_loading) {
+            var ld = document.createElement('div');
+            ld.className = 'empty-box';
+            ld.textContent = t('storeSearching');
+            sBox.appendChild(ld);
+          } else if (state.store_stock_error) {
+            var er = document.createElement('div');
+            er.className = 'store-notice';
+            er.style.color = 'var(--error)';
+            er.textContent = state.store_stock_error;
+            sBox.appendChild(er);
+          } else if (!sRes) {
+            var ep = document.createElement('div');
+            ep.className = 'empty-box';
+            ep.textContent = t('storeEmptyPrompt');
+            sBox.appendChild(ep);
+          } else {
+            var metaLine = document.createElement('p');
+            metaLine.className = 'section-hint tabular';
+            metaLine.style.marginBottom = '10px';
+            metaLine.textContent = t('storeCheckedMeta').replace('{loc}', sRes.location_label).replace('{time}', sRes.checked_at);
+            sBox.appendChild(metaLine);
+            if (sRes.notice) {
+              var nt = document.createElement('div');
+              nt.className = 'store-notice';
+              nt.textContent = sRes.notice;
+              sBox.appendChild(nt);
+            }
+            if (!sRes.stores || sRes.stores.length === 0) {
+              var nr = document.createElement('div');
+              nr.className = 'empty-box';
+              nr.textContent = t('storeNoResults');
+              sBox.appendChild(nr);
+            } else {
+              var listEl = document.createElement('div');
+              listEl.className = 'store-list';
+              sRes.stores.forEach(function (st) {
+                var card = document.createElement('div');
+                card.className = 'store-card';
+                var hd = document.createElement('div');
+                hd.className = 'store-card-head';
+                var nm = document.createElement('span'); nm.className = 'store-name'; nm.textContent = st.name;
+                hd.appendChild(nm);
+                if (typeof st.distance_km === 'number') {
+                  var ds = document.createElement('span'); ds.className = 'store-dist tabular'; ds.textContent = st.distance_km.toFixed(1) + ' km';
+                  hd.appendChild(ds);
+                }
+                card.appendChild(hd);
+                var addrText = [st.address, st.city].filter(Boolean).join(' · ');
+                if (addrText) {
+                  var ad = document.createElement('div'); ad.className = 'store-addr'; ad.textContent = addrText;
+                  card.appendChild(ad);
+                }
+                if (st.size_stocks && st.size_stocks.length > 0) {
+                  var srow = document.createElement('div');
+                  srow.className = 'store-sizes-row';
+                  st.size_stocks.forEach(function (ss) {
+                    var pill = document.createElement('span');
+                    pill.className = 'size-status ' + (ss.status_key || 'unknown');
+                    pill.textContent = ss.size_name + (typeof ss.units === 'number' && ss.units > 0 ? (' · ' + t('storeUnits').replace('{n}', ss.units)) : (' · ' + t('status_' + (ss.status_key || 'unknown'))));
+                    srow.appendChild(pill);
+                  });
+                  card.appendChild(srow);
+                }
+                var ft = document.createElement('div');
+                ft.className = 'store-card-foot';
+                var btnRow = document.createElement('div');
+                btnRow.style.display = 'flex';
+                btnRow.style.gap = '6px';
+                if (typeof st.lat === 'number' && typeof st.lng === 'number') {
+                  var mb = document.createElement('button');
+                  mb.type = 'button';
+                  mb.className = 'btn btn-secondary btn-sm';
+                  mb.textContent = t('storeOpenMaps');
+                  mb.addEventListener('click', function () {
+                    send({ cmd: 'open_external_url', url: 'https://www.google.com/maps/search/?api=1&query=' + st.lat + ',' + st.lng });
+                  });
+                  btnRow.appendChild(mb);
+                }
+                var zb = document.createElement('button');
+                zb.type = 'button';
+                zb.className = 'btn btn-ghost btn-sm';
+                zb.textContent = t('storeOpenZara');
+                zb.addEventListener('click', function () { send({ cmd: 'open_product' }); });
+                btnRow.appendChild(zb);
+                ft.appendChild(btnRow);
+                card.appendChild(ft);
+                listEl.appendChild(card);
+              });
+              sBox.appendChild(listEl);
+            }
+          }
+        }
+
         // Schedule & Diagnostics
         document.querySelectorAll('#interval-pills button').forEach(function (b) {
           b.classList.toggle('active', parseInt(b.getAttribute('data-sec'), 10) === state.base_interval_secs);
@@ -2548,6 +3277,13 @@
         }
 
         // Footer
+        var dndFoot = document.getElementById('footer-dnd');
+        if (state.dnd_active_now) {
+          dndFoot.textContent = t('dndActiveFooter').replace('{s}', state.dnd_start || '01:00').replace('{e}', state.dnd_end || '08:00') + ' ·';
+          dndFoot.hidden = false;
+        } else {
+          dndFoot.hidden = true;
+        }
         document.getElementById('footer-state').textContent = state.status_label || t('waitingMeta');
         document.getElementById('engine-text').textContent = state.engine_key === 'fallback' ? t('engineFallback') : t('engineDirect');
         var upd = document.getElementById('update-banner');
@@ -2592,6 +3328,13 @@
         document.getElementById('sw-autoopen').classList.toggle('on', !!state.auto_open_on_target);
         document.getElementById('sw-autopause').classList.toggle('on', !!state.auto_pause_on_target);
         document.getElementById('ob-sw-ap').classList.toggle('on', !!state.auto_pause_on_target);
+        document.getElementById('sw-dnd').classList.toggle('on', !!state.dnd_enabled);
+        document.getElementById('dnd-times-row').hidden = !state.dnd_enabled;
+        var dndS = document.getElementById('dnd-start-input');
+        if (document.activeElement !== dndS && state.dnd_start) dndS.value = state.dnd_start;
+        var dndE = document.getElementById('dnd-end-input');
+        if (document.activeElement !== dndE && state.dnd_end) dndE.value = state.dnd_end;
+        document.getElementById('sw-startup').classList.toggle('on', !!state.launch_on_startup);
         document.getElementById('sw-minimized').classList.toggle('on', !!state.start_minimized);
         document.getElementById('sw-updates').classList.toggle('on', !!state.check_updates);
         if (state.app_version) document.getElementById('st-version').textContent = 'v' + state.app_version;
@@ -2652,7 +3395,200 @@
         }
       });
 
+      // Watchlist search & sort
+      document.getElementById('wl-search-input').addEventListener('input', function () {
+        wlSearchQuery = this.value || '';
+        lastWatchlistKey = '';
+        if (currentState) renderState(currentState);
+      });
+      document.getElementById('wl-sort-select').addEventListener('change', function () {
+        send({ cmd: 'set_watchlist_sort', sort: this.value });
+      });
+
+      // Rename / Group tag inline editor
+      document.getElementById('btn-edit-meta').addEventListener('click', function () {
+        if (!currentState || !currentState.active_item_id) return;
+        var box = document.getElementById('meta-edit-box');
+        box.hidden = !box.hidden;
+        if (!box.hidden) {
+          document.getElementById('meta-name-input').value = currentState.product_custom_name || '';
+          document.getElementById('meta-tag-input').value = currentState.product_group_tag || '';
+          document.getElementById('meta-name-input').focus();
+        }
+      });
+      document.getElementById('btn-meta-cancel').addEventListener('click', function () {
+        document.getElementById('meta-edit-box').hidden = true;
+      });
+      document.getElementById('btn-meta-save').addEventListener('click', function () {
+        if (!currentState || !currentState.active_item_id) return;
+        send({
+          cmd: 'update_item_meta',
+          id: currentState.active_item_id,
+          custom_name: document.getElementById('meta-name-input').value.trim(),
+          group_tag: document.getElementById('meta-tag-input').value.trim()
+        });
+        document.getElementById('meta-edit-box').hidden = true;
+      });
+      ['meta-name-input', 'meta-tag-input'].forEach(function (id) {
+        document.getElementById(id).addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') { e.preventDefault(); document.getElementById('btn-meta-save').click(); }
+        });
+      });
+
+      // Physical store lookup
+      function triggerStoreSearch() {
+        var loc = document.getElementById('store-loc-input').value.trim();
+        var rad = parseInt(document.getElementById('store-radius-select').value, 10) || 25;
+        send({ cmd: 'check_nearby_stores', location: loc, radius_km: rad });
+      }
+      document.getElementById('btn-check-stores').addEventListener('click', triggerStoreSearch);
+      document.getElementById('store-loc-input').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); triggerStoreSearch(); }
+      });
+      document.querySelectorAll('[data-quick-city]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          document.getElementById('store-loc-input').value = btn.getAttribute('data-quick-city');
+          triggerStoreSearch();
+        });
+      });
+
+      // Image Zoom Lightbox
+      function applyLightboxTransform() {
+        var im = document.getElementById('lb-img');
+        im.style.transform = 'translate(' + lbPanX + 'px, ' + lbPanY + 'px) scale(' + lbZoom + ')';
+        im.classList.toggle('zoomed', lbZoom > 1.01);
+        document.getElementById('btn-lb-reset').textContent = Math.round(lbZoom * 100) + '%';
+      }
+      function setLightboxZoom(next) {
+        lbZoom = Math.max(1, Math.min(3.5, Math.round(next * 100) / 100));
+        if (lbZoom <= 1.01) { lbPanX = 0; lbPanY = 0; }
+        applyLightboxTransform();
+      }
+      function syncLightboxImage() {
+        if (!currentState) return;
+        var g = activeGallery(currentState);
+        var list = g && g.urls.length ? g.urls : (g && g.ready && g.raw ? [g.raw] : []);
+        if (!list.length) { closeLightbox(); return; }
+        if (currentGalleryIdx >= list.length) currentGalleryIdx = 0;
+        document.getElementById('lb-img').src = list[currentGalleryIdx];
+        document.getElementById('lb-title').textContent = currentState.product_name || '—';
+        document.getElementById('lb-counter').textContent = (currentGalleryIdx + 1) + ' / ' + list.length;
+        document.getElementById('btn-lb-prev').hidden = (list.length <= 1);
+        document.getElementById('btn-lb-next').hidden = (list.length <= 1);
+      }
+      function openLightbox() {
+        if (!currentState) return;
+        var g = activeGallery(currentState);
+        var list = g && g.urls.length ? g.urls : (g && g.ready && g.raw ? [g.raw] : []);
+        if (!list.length) return;
+        lbOpen = true;
+        lbZoom = 1; lbPanX = 0; lbPanY = 0;
+        syncLightboxImage();
+        applyLightboxTransform();
+        document.getElementById('lightbox-overlay').hidden = false;
+      }
+      function closeLightbox() {
+        lbOpen = false;
+        lbDragging = false;
+        document.getElementById('lightbox-overlay').hidden = true;
+      }
+      document.getElementById('product-img').addEventListener('click', openLightbox);
+      document.getElementById('btn-stage-zoom').addEventListener('click', openLightbox);
+      document.getElementById('btn-lb-close').addEventListener('click', closeLightbox);
+      document.getElementById('btn-lb-in').addEventListener('click', function () { setLightboxZoom(lbZoom + 0.5); });
+      document.getElementById('btn-lb-out').addEventListener('click', function () { setLightboxZoom(lbZoom - 0.5); });
+      document.getElementById('btn-lb-reset').addEventListener('click', function () { setLightboxZoom(1); });
+      document.getElementById('btn-lb-prev').addEventListener('click', function () { stepGallery(-1); setLightboxZoom(1); syncLightboxImage(); });
+      document.getElementById('btn-lb-next').addEventListener('click', function () { stepGallery(1); setLightboxZoom(1); syncLightboxImage(); });
+      document.getElementById('lb-stage').addEventListener('click', function (e) {
+        if (e.target === this) closeLightbox();
+      });
+      document.getElementById('lb-stage').addEventListener('wheel', function (e) {
+        if (!lbOpen) return;
+        e.preventDefault();
+        setLightboxZoom(lbZoom + (e.deltaY < 0 ? 0.25 : -0.25));
+      }, { passive: false });
+      var lbImgEl = document.getElementById('lb-img');
+      lbImgEl.addEventListener('mousedown', function (e) {
+        lbDragMoved = false;
+        if (lbZoom <= 1.01) return;
+        lbDragging = true;
+        lbStartX = e.clientX; lbStartY = e.clientY;
+        lbOrigX = lbPanX; lbOrigY = lbPanY;
+        lbImgEl.classList.add('dragging');
+      });
+      window.addEventListener('mousemove', function (e) {
+        if (!lbDragging) return;
+        var dx = e.clientX - lbStartX, dy = e.clientY - lbStartY;
+        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) lbDragMoved = true;
+        lbPanX = lbOrigX + dx; lbPanY = lbOrigY + dy;
+        applyLightboxTransform();
+      });
+      window.addEventListener('mouseup', function () {
+        if (!lbDragging) return;
+        lbDragging = false;
+        lbImgEl.classList.remove('dragging');
+      });
+      lbImgEl.addEventListener('click', function () {
+        if (lbDragMoved) { lbDragMoved = false; return; }
+        setLightboxZoom(lbZoom > 1.01 ? 1 : 2);
+      });
+
+      // Drag & Drop Zara URL from browser
+      function extractUrlFromDrop(dt) {
+        if (!dt) return '';
+        var uriList = dt.getData('text/uri-list') || '';
+        if (uriList) {
+          var lines = uriList.split(/\r?\n/).filter(function (l) { return l.trim() && l.trim().charAt(0) !== '#'; });
+          if (lines.length) return lines[0].trim();
+        }
+        var plain = (dt.getData('text/plain') || '').trim();
+        if (plain) {
+          var m = plain.match(/https:\/\/[^\s"'<>]+/i);
+          if (m) return m[0];
+        }
+        var html = dt.getData('text/html') || '';
+        if (html) {
+          var hm = html.match(/href=["'](https:\/\/[^"']+)["']/i);
+          if (hm) return hm[1];
+        }
+        return '';
+      }
+      document.addEventListener('dragstart', function () { internalDrag = true; });
+      document.addEventListener('dragend', function () { internalDrag = false; dragDepth = 0; document.getElementById('drop-overlay').hidden = true; });
+      window.addEventListener('dragenter', function (e) {
+        e.preventDefault();
+        if (internalDrag) return;
+        dragDepth++;
+        document.getElementById('drop-overlay').hidden = false;
+      });
+      window.addEventListener('dragover', function (e) {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      });
+      window.addEventListener('dragleave', function () {
+        if (internalDrag) return;
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) document.getElementById('drop-overlay').hidden = true;
+      });
+      window.addEventListener('drop', function (e) {
+        e.preventDefault();
+        dragDepth = 0;
+        document.getElementById('drop-overlay').hidden = true;
+        if (internalDrag) { internalDrag = false; return; }
+        var droppedUrl = extractUrlFromDrop(e.dataTransfer);
+        if (droppedUrl && isValidInditexUrl(droppedUrl)) {
+          currentGalleryIdx = 0; currentImageKey = '';
+          send({ cmd: 'add_product', url: droppedUrl });
+        } else {
+          showToast(t('dropInvalid'));
+        }
+      });
+
       // Item actions
+      document.getElementById('btn-item-pin').addEventListener('click', function () {
+        if (currentState && currentState.active_item_id) send({ cmd: 'toggle_item_pin', id: currentState.active_item_id });
+      });
       document.getElementById('btn-item-pause').addEventListener('click', function () {
         if (currentState && currentState.active_item_id) send({ cmd: 'toggle_item_pause', id: currentState.active_item_id });
       });
@@ -2760,6 +3696,25 @@
         });
       });
 
+      document.getElementById('tg-dnd').addEventListener('click', function () {
+        var next = !(currentState && currentState.dnd_enabled);
+        send({
+          cmd: 'save_dnd',
+          enabled: next,
+          start: document.getElementById('dnd-start-input').value || '01:00',
+          end: document.getElementById('dnd-end-input').value || '08:00'
+        });
+      });
+      document.getElementById('btn-save-dnd').addEventListener('click', function () {
+        send({
+          cmd: 'save_dnd',
+          enabled: true,
+          start: document.getElementById('dnd-start-input').value || '01:00',
+          end: document.getElementById('dnd-end-input').value || '08:00'
+        });
+        showToast(t('save'));
+      });
+      document.getElementById('tg-startup').addEventListener('click', function () { send({ cmd: 'toggle_launch_on_startup' }); });
       document.getElementById('tg-minimized').addEventListener('click', function () { send({ cmd: 'toggle_start_minimized' }); });
       document.getElementById('tg-updates').addEventListener('click', function () { send({ cmd: 'toggle_check_updates' }); });
 
@@ -2841,9 +3796,19 @@
         if (e.key === 'Enter') { e.preventDefault(); document.getElementById('ob-btn-next').click(); }
       });
       document.addEventListener('keydown', function (e) {
+        if (lbOpen) {
+          if (e.key === 'Escape') { closeLightbox(); return; }
+          if (e.key === 'ArrowLeft') { stepGallery(-1); setLightboxZoom(1); syncLightboxImage(); return; }
+          if (e.key === 'ArrowRight') { stepGallery(1); setLightboxZoom(1); syncLightboxImage(); return; }
+          if (e.key === '+' || e.key === '=') { setLightboxZoom(lbZoom + 0.5); return; }
+          if (e.key === '-') { setLightboxZoom(lbZoom - 0.5); return; }
+          if (e.key === '0') { setLightboxZoom(1); return; }
+        }
         if (e.key !== 'Escape') return;
         var sb = document.getElementById('settings-backdrop');
         if (!sb.hidden) { sb.hidden = true; return; }
+        var mb = document.getElementById('meta-edit-box');
+        if (!mb.hidden) { mb.hidden = true; return; }
         var ab = document.getElementById('add-box');
         if (!ab.hidden) { ab.hidden = true; }
       });

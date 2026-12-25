@@ -84,6 +84,7 @@ pub struct ColorVariant {
 pub struct ProductSnapshot {
     pub product_url: String,
     pub product_id: Option<u64>,
+    pub store_id: Option<String>,
     pub name: String,
     pub display_reference: String,
     pub color_name: String,
@@ -94,6 +95,36 @@ pub struct ProductSnapshot {
     pub image_urls: Vec<String>,
     pub sizes: Vec<SizeInfo>,
     pub fetched_at: DateTime<Local>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoreSizeStock {
+    pub size_name: String,
+    pub sku: Option<u64>,
+    pub status_key: String,
+    pub units: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PhysicalStoreStock {
+    pub store_id: String,
+    pub name: String,
+    pub address: String,
+    pub city: String,
+    pub distance_km: Option<f64>,
+    pub lat: Option<f64>,
+    pub lng: Option<f64>,
+    pub size_stocks: Vec<StoreSizeStock>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoreStockResult {
+    pub item_id: String,
+    pub location_label: String,
+    pub checked_at: String,
+    pub stores: Vec<PhysicalStoreStock>,
+    pub stock_verified: bool,
+    pub notice: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -778,6 +809,7 @@ pub fn parse_product_json(
     Ok(ProductSnapshot {
         product_url: product_url.to_string(),
         product_id: selected_color.product_id.or(product.id),
+        store_id: extract_store_id(json_str, product_url),
         name: product
             .name
             .unwrap_or_else(|| "Zara Ürünü".to_string())
@@ -799,6 +831,373 @@ pub fn parse_product_json(
         sizes,
         fetched_at: Local::now(),
     })
+}
+
+pub fn extract_store_id(json_str: &str, product_url: &str) -> Option<String> {
+    static STORE_ID_RE: OnceLock<Regex> = OnceLock::new();
+    let re = STORE_ID_RE.get_or_init(|| {
+        Regex::new(r#"["']?storeId["']?\s*[:=]\s*["']?(\d{4,10})["']?"#)
+            .expect("valid storeId regex")
+    });
+    if let Some(caps) = re.captures(json_str) {
+        if let Some(m) = caps.get(1) {
+            return Some(m.as_str().to_string());
+        }
+    }
+    let lower = product_url.to_ascii_lowercase();
+    if lower.contains("zara.com/tr/") {
+        Some("11766".to_string())
+    } else if lower.contains("zara.com/es/") {
+        Some("10701".to_string())
+    } else if lower.contains("zara.com/uk/") || lower.contains("zara.com/gb/") {
+        Some("10706".to_string())
+    } else if lower.contains("zara.com/us/") {
+        Some("11719".to_string())
+    } else if lower.contains("zara.com/de/") {
+        Some("10705".to_string())
+    } else if lower.contains("zara.com/fr/") {
+        Some("10702".to_string())
+    } else if lower.contains("zara.com/it/") {
+        Some("10704".to_string())
+    } else if lower.contains("zara.com/nl/") {
+        Some("10709".to_string())
+    } else if lower.contains("zara.com/pt/") {
+        Some("10703".to_string())
+    } else {
+        None
+    }
+}
+
+pub fn extract_country_and_locale(product_url: &str) -> (String, String) {
+    if let Ok(u) = Url::parse(product_url) {
+        let segs: Vec<&str> = u.path().split('/').filter(|s| !s.is_empty()).collect();
+        if segs.len() >= 2 && segs[0].len() == 2 && segs[1].len() == 2 {
+            let cc = segs[0].to_ascii_uppercase();
+            let prefix = format!("/{}/{}", segs[0].to_ascii_lowercase(), segs[1].to_ascii_lowercase());
+            return (cc, prefix);
+        }
+    }
+    ("TR".to_string(), "/tr/tr".to_string())
+}
+
+pub fn haversine_km(lat1: f64, lng1: f64, lat2: f64, lng2: f64) -> f64 {
+    let r = 6371.0_f64;
+    let dlat = (lat2 - lat1).to_radians();
+    let dlng = (lng2 - lng1).to_radians();
+    let a = (dlat / 2.0).sin().powi(2)
+        + lat1.to_radians().cos() * lat2.to_radians().cos() * (dlng / 2.0).sin().powi(2);
+    let c = 2.0 * a.sqrt().atan2((1.0 - a).sqrt());
+    (r * c * 10.0).round() / 10.0
+}
+
+pub fn parse_coords_query(raw: &str) -> Option<(f64, f64)> {
+    let cleaned = raw.trim().replace(';', ",");
+    let parts: Vec<&str> = if cleaned.contains(',') {
+        cleaned.split(',').map(str::trim).collect()
+    } else {
+        cleaned.split_whitespace().collect()
+    };
+    if parts.len() != 2 {
+        return None;
+    }
+    let lat: f64 = parts[0].parse().ok()?;
+    let lng: f64 = parts[1].parse().ok()?;
+    if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lng) {
+        Some((lat, lng))
+    } else {
+        None
+    }
+}
+
+fn fold_location_key(raw: &str) -> String {
+    raw.trim()
+        .to_lowercase()
+        .replace('İ', "i")
+        .replace('ı', "i")
+        .replace('ğ', "g")
+        .replace('ü', "u")
+        .replace('ş', "s")
+        .replace('ö', "o")
+        .replace('ç', "c")
+        .replace('\u{0307}', "")
+}
+
+pub fn builtin_city_coords(raw: &str) -> Option<(f64, f64, &'static str)> {
+    let key = fold_location_key(raw);
+    match key.as_str() {
+        "istanbul" => Some((41.0082, 28.9784, "İstanbul")),
+        "kadikoy" => Some((40.9909, 29.0293, "Kadıköy, İstanbul")),
+        "besiktas" => Some((41.0422, 29.0083, "Beşiktaş, İstanbul")),
+        "sisli" | "nisantasi" => Some((41.0522, 28.9946, "Şişli, İstanbul")),
+        "ankara" => Some((39.9334, 32.8597, "Ankara")),
+        "izmir" => Some((38.4237, 27.1428, "İzmir")),
+        "bursa" => Some((40.1885, 29.0610, "Bursa")),
+        "antalya" => Some((36.8969, 30.7133, "Antalya")),
+        "adana" => Some((37.0000, 35.3213, "Adana")),
+        "eskisehir" => Some((39.7767, 30.5206, "Eskişehir")),
+        "gaziantep" => Some((37.0662, 37.3833, "Gaziantep")),
+        "konya" => Some((37.8746, 32.4932, "Konya")),
+        "mersin" => Some((36.8121, 34.6415, "Mersin")),
+        "kayseri" => Some((38.7312, 35.4787, "Kayseri")),
+        "trabzon" => Some((41.0027, 39.7168, "Trabzon")),
+        "samsun" => Some((41.2867, 36.3300, "Samsun")),
+        "bodrum" => Some((37.0344, 27.4305, "Bodrum")),
+        "london" | "londra" => Some((51.5074, -0.1278, "London")),
+        "madrid" => Some((40.4168, -3.7038, "Madrid")),
+        "barcelona" => Some((41.3874, 2.1686, "Barcelona")),
+        "paris" => Some((48.8566, 2.3522, "Paris")),
+        "berlin" => Some((52.5200, 13.4050, "Berlin")),
+        "milan" | "milano" => Some((45.4642, 9.1900, "Milan")),
+        "new york" => Some((40.7128, -74.0060, "New York")),
+        _ => None,
+    }
+}
+
+fn json_val_to_string(v: &serde_json::Value) -> Option<String> {
+    if let Some(s) = v.as_str() {
+        let t = s.trim();
+        if !t.is_empty() {
+            return Some(t.to_string());
+        }
+    } else if let Some(n) = v.as_u64() {
+        return Some(n.to_string());
+    } else if let Some(n) = v.as_i64() {
+        return Some(n.to_string());
+    }
+    None
+}
+
+fn json_val_to_f64(v: &serde_json::Value) -> Option<f64> {
+    v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+}
+
+pub fn parse_physical_stores_json(
+    raw: &str,
+    origin_lat: f64,
+    origin_lng: f64,
+    radius_km: u32,
+) -> Vec<PhysicalStoreStock> {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return Vec::new();
+    };
+    let arr = val
+        .as_array()
+        .or_else(|| val.get("stores").and_then(|v| v.as_array()))
+        .or_else(|| val.get("physicalStores").and_then(|v| v.as_array()))
+        .or_else(|| val.get("data").and_then(|v| v.as_array()))
+        .or_else(|| {
+            val.get("storeLocator")
+                .and_then(|v| v.get("stores"))
+                .and_then(|v| v.as_array())
+        });
+    let Some(items) = arr else {
+        return Vec::new();
+    };
+
+    let mut out = Vec::new();
+    let max_km = radius_km.clamp(5, 100) as f64;
+    for entry in items {
+        let id = entry
+            .get("id")
+            .or_else(|| entry.get("storeId"))
+            .or_else(|| entry.get("physicalStoreId"))
+            .and_then(json_val_to_string)
+            .unwrap_or_default();
+        let name = entry
+            .get("name")
+            .or_else(|| entry.get("commercialName"))
+            .or_else(|| entry.get("shortName"))
+            .and_then(json_val_to_string)
+            .unwrap_or_default();
+        if id.is_empty() && name.is_empty() {
+            continue;
+        }
+        let lat = entry
+            .get("latitude")
+            .or_else(|| entry.get("lat"))
+            .or_else(|| entry.get("coordinates").and_then(|c| c.get("lat").or_else(|| c.get("latitude"))))
+            .or_else(|| entry.get("location").and_then(|c| c.get("latitude").or_else(|| c.get("lat"))))
+            .and_then(json_val_to_f64);
+        let lng = entry
+            .get("longitude")
+            .or_else(|| entry.get("lng").or_else(|| entry.get("lon")))
+            .or_else(|| entry.get("coordinates").and_then(|c| c.get("lng").or_else(|| c.get("longitude"))))
+            .or_else(|| entry.get("location").and_then(|c| c.get("longitude").or_else(|| c.get("lng"))))
+            .and_then(json_val_to_f64);
+
+        let distance_km = match (lat, lng) {
+            (Some(la), Some(lo)) => Some(haversine_km(origin_lat, origin_lng, la, lo)),
+            _ => entry.get("distance").and_then(json_val_to_f64).map(|d| {
+                if d > 500.0 {
+                    ((d / 1000.0) * 10.0).round() / 10.0
+                } else {
+                    (d * 10.0).round() / 10.0
+                }
+            }),
+        };
+
+        if let Some(dkm) = distance_km {
+            if dkm > max_km {
+                continue;
+            }
+        }
+
+        let address = entry
+            .get("addressLines")
+            .and_then(|v| v.as_array())
+            .map(|lines| {
+                lines
+                    .iter()
+                    .filter_map(|l| l.as_str().map(str::trim))
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                entry
+                    .get("address")
+                    .and_then(|a| {
+                        a.as_str().map(|s| s.trim().to_string()).or_else(|| {
+                            a.get("addressLines")
+                                .and_then(|v| v.as_array())
+                                .map(|lines| {
+                                    lines
+                                        .iter()
+                                        .filter_map(|l| l.as_str().map(str::trim))
+                                        .filter(|s| !s.is_empty())
+                                        .collect::<Vec<_>>()
+                                        .join(", ")
+                                })
+                        })
+                    })
+            })
+            .unwrap_or_default();
+
+        let city = entry
+            .get("city")
+            .or_else(|| entry.get("municipality"))
+            .or_else(|| entry.get("address").and_then(|a| a.get("city")))
+            .and_then(json_val_to_string)
+            .unwrap_or_default();
+
+        out.push(PhysicalStoreStock {
+            store_id: id,
+            name: if name.is_empty() {
+                "Zara".to_string()
+            } else {
+                name
+            },
+            address,
+            city,
+            distance_km,
+            lat,
+            lng,
+            size_stocks: Vec::new(),
+        });
+    }
+
+    out.sort_by(|a, b| {
+        let da = a.distance_km.unwrap_or(9999.0);
+        let db = b.distance_km.unwrap_or(9999.0);
+        da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    out.truncate(15);
+    out
+}
+
+pub fn merge_store_availability_json(
+    raw: &str,
+    stores: &mut [PhysicalStoreStock],
+    sizes: &[SizeInfo],
+) -> bool {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return false;
+    };
+    let arr = val
+        .as_array()
+        .or_else(|| val.get("stocks").and_then(|v| v.as_array()))
+        .or_else(|| val.get("physicalStores").and_then(|v| v.as_array()))
+        .or_else(|| val.get("availabilities").and_then(|v| v.as_array()))
+        .or_else(|| val.get("stores").and_then(|v| v.as_array()));
+    let Some(entries) = arr else {
+        return false;
+    };
+
+    let mut matched_any = false;
+    for entry in entries {
+        let sid = entry
+            .get("physicalStoreId")
+            .or_else(|| entry.get("storeId"))
+            .or_else(|| entry.get("id"))
+            .and_then(json_val_to_string);
+        let Some(store_id) = sid else {
+            continue;
+        };
+        let Some(target_store) = stores.iter_mut().find(|s| s.store_id == store_id) else {
+            continue;
+        };
+        let sku_list = entry
+            .get("skus")
+            .or_else(|| entry.get("sizes"))
+            .or_else(|| entry.get("products"))
+            .or_else(|| entry.get("stock"))
+            .and_then(|v| v.as_array());
+        let Some(items) = sku_list else {
+            continue;
+        };
+        for item in items {
+            let sku_num = item
+                .get("sku")
+                .or_else(|| item.get("id"))
+                .or_else(|| item.get("sizeId"))
+                .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())));
+            let matched_size = sku_num.and_then(|sk| {
+                sizes
+                    .iter()
+                    .find(|sz| sz.sku == Some(sk) || sz.id == Some(sk))
+            });
+            let size_name = matched_size
+                .map(|sz| sz.name.clone())
+                .or_else(|| item.get("name").and_then(json_val_to_string))
+                .unwrap_or_default();
+            if size_name.is_empty() {
+                continue;
+            }
+            let units = item
+                .get("units")
+                .or_else(|| item.get("quantity"))
+                .or_else(|| item.get("stock"))
+                .and_then(|v| v.as_u64())
+                .map(|u| u as u32);
+            let raw_avail = item
+                .get("availability")
+                .or_else(|| item.get("status"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let status_key = if !raw_avail.is_empty() {
+                SizeAvailability::from_raw(raw_avail).status_key().to_string()
+            } else if let Some(u) = units {
+                if u == 0 {
+                    "out_of_stock".to_string()
+                } else if u <= 2 {
+                    "low_on_stock".to_string()
+                } else {
+                    "in_stock".to_string()
+                }
+            } else {
+                "unknown".to_string()
+            };
+            target_store.size_stocks.push(StoreSizeStock {
+                size_name,
+                sku: sku_num,
+                status_key,
+                units,
+            });
+            matched_any = true;
+        }
+    }
+    matched_any
 }
 
 pub struct ZaraClient {
@@ -989,6 +1388,245 @@ impl ZaraClient {
         Err(FetchError::ChallengeFailed(
             "Doğrulama tamamlanamadı".to_string(),
         ))
+    }
+
+    async fn get_json_with_akamai(&self, url: &Url, referer: &str) -> Result<String, FetchError> {
+        let origin = format!(
+            "{}://{}",
+            url.scheme(),
+            url.host_str().unwrap_or("www.zara.com")
+        );
+        for attempt in 0..=1 {
+            let resp = self
+                .client
+                .get(url.clone())
+                .header(header::ACCEPT, "application/json, text/plain, */*")
+                .header(header::CACHE_CONTROL, "no-cache")
+                .header(header::REFERER, referer)
+                .header("Sec-Fetch-Dest", "empty")
+                .header("Sec-Fetch-Mode", "cors")
+                .header("Sec-Fetch-Site", "same-origin")
+                .send()
+                .await
+                .map_err(|e| FetchError::Network(e.to_string()))?;
+
+            let status = resp.status().as_u16();
+            let body = resp
+                .text()
+                .await
+                .map_err(|e| FetchError::Network(e.to_string()))?;
+
+            if status == 401 || status == 403 || status == 429 || status == 503 {
+                return Err(FetchError::RateLimitedOrBlocked {
+                    status,
+                    detail: "Erişim kısıtlandı".to_string(),
+                });
+            }
+            if status >= 400 {
+                return Err(FetchError::Network(format!("HTTP {status}")));
+            }
+            let trimmed = body.trim_start();
+            if trimmed.starts_with('{') || trimmed.starts_with('[') {
+                return Ok(trimmed.to_string());
+            }
+            if let Some(challenge) = parse_akamai_interstitial(&body) {
+                if attempt >= 1 {
+                    return Err(FetchError::ChallengeFailed("Akamai challenge".to_string()));
+                }
+                let verify_url = format!("{origin}/_sec/verify?provider=interstitial");
+                let payload = serde_json::json!({
+                    "bm-verify": challenge.bm_verify,
+                    "pow": challenge.pow,
+                });
+                let verify_resp = self
+                    .client
+                    .post(&verify_url)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::ORIGIN, &origin)
+                    .header(header::REFERER, url.as_str())
+                    .json(&payload)
+                    .send()
+                    .await
+                    .map_err(|e| FetchError::ChallengeFailed(e.to_string()))?;
+                if !verify_resp.status().is_success() {
+                    return Err(FetchError::RateLimitedOrBlocked {
+                        status: verify_resp.status().as_u16(),
+                        detail: "Güvenlik doğrulaması reddedildi".to_string(),
+                    });
+                }
+                let _ = verify_resp.bytes().await;
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                continue;
+            }
+            return Err(FetchError::ParseError("JSON dışı yanıt".to_string()));
+        }
+        Err(FetchError::ChallengeFailed("Doğrulama başarısız".to_string()))
+    }
+
+    pub async fn resolve_location(&self, query: &str) -> Result<(f64, f64, String), FetchError> {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return Err(FetchError::InvalidUrl("Empty location".to_string()));
+        }
+        if let Some((lat, lng)) = parse_coords_query(trimmed) {
+            return Ok((lat, lng, format!("{lat:.4}, {lng:.4}")));
+        }
+        if let Some((lat, lng, canonical)) = builtin_city_coords(trimmed) {
+            return Ok((lat, lng, canonical.to_string()));
+        }
+
+        let mut geo_url = Url::parse("https://nominatim.openstreetmap.org/search")
+            .map_err(|e| FetchError::Network(e.to_string()))?;
+        geo_url
+            .query_pairs_mut()
+            .append_pair("format", "json")
+            .append_pair("limit", "1")
+            .append_pair("q", trimmed);
+
+        let resp = self
+            .client
+            .get(geo_url)
+            .header(header::USER_AGENT, "ZaraStockChecker/1.0.5 (desktop-app)")
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+            .map_err(|e| FetchError::Network(e.to_string()))?;
+        if !resp.status().is_success() {
+            return Err(FetchError::Network(format!("Geocoding HTTP {}", resp.status())));
+        }
+        let arr: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| FetchError::ParseError(e.to_string()))?;
+        let first = arr
+            .as_array()
+            .and_then(|a| a.first())
+            .ok_or_else(|| FetchError::ParseError("Location not found".to_string()))?;
+        let lat = first
+            .get("lat")
+            .and_then(json_val_to_f64)
+            .ok_or_else(|| FetchError::ParseError("Invalid latitude".to_string()))?;
+        let lng = first
+            .get("lon")
+            .and_then(json_val_to_f64)
+            .ok_or_else(|| FetchError::ParseError("Invalid longitude".to_string()))?;
+        let label = first
+            .get("display_name")
+            .and_then(|v| v.as_str())
+            .map(|s| s.split(',').take(2).collect::<Vec<_>>().join(","))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| trimmed.to_string());
+        Ok((lat, lng, label))
+    }
+
+    pub async fn fetch_nearby_store_stock(
+        &self,
+        item_id: &str,
+        snapshot: &ProductSnapshot,
+        location_query: &str,
+        radius_km: u32,
+        lang: &str,
+    ) -> Result<StoreStockResult, FetchError> {
+        let (lat, lng, location_label) = self.resolve_location(location_query).await?;
+        let (country_code, locale_prefix) = extract_country_and_locale(&snapshot.product_url);
+        let origin = Url::parse(&snapshot.product_url)
+            .ok()
+            .map(|u| format!("{}://{}", u.scheme(), u.host_str().unwrap_or("www.zara.com")))
+            .unwrap_or_else(|| "https://www.zara.com".to_string());
+
+        let mut stores = Vec::new();
+
+        if let Ok(mut loc_url) = Url::parse(&format!("{origin}{locale_prefix}/stores-locator/search"))
+        {
+            loc_url
+                .query_pairs_mut()
+                .append_pair("lat", &format!("{lat:.6}"))
+                .append_pair("lng", &format!("{lng:.6}"))
+                .append_pair("isDonationOnly", "false")
+                .append_pair("ajax", "true");
+            if let Ok(raw) = self.get_json_with_akamai(&loc_url, &snapshot.product_url).await {
+                stores = parse_physical_stores_json(&raw, lat, lng, radius_km);
+            }
+        }
+
+        if stores.is_empty() {
+            if let Some(ref sid) = snapshot.store_id {
+                if let Ok(mut bam_url) =
+                    Url::parse(&format!("{origin}/itxrest/1/bam/store/{sid}/physical-store"))
+                {
+                    bam_url
+                        .query_pairs_mut()
+                        .append_pair("countryCode", &country_code)
+                        .append_pair("latitude", &format!("{lat:.6}"))
+                        .append_pair("longitude", &format!("{lng:.6}"))
+                        .append_pair("min", "10000")
+                        .append_pair("receiveEcommerce", "true");
+                    if let Ok(raw) = self.get_json_with_akamai(&bam_url, &snapshot.product_url).await
+                    {
+                        stores = parse_physical_stores_json(&raw, lat, lng, radius_km);
+                    }
+                }
+            }
+        }
+
+        let mut stock_verified = false;
+        let skus: Vec<String> = snapshot
+            .sizes
+            .iter()
+            .filter_map(|s| s.sku.or(s.id).map(|v| v.to_string()))
+            .collect();
+        if !stores.is_empty() && !skus.is_empty() {
+            if let Some(ref sid) = snapshot.store_id {
+                let store_ids: Vec<String> = stores
+                    .iter()
+                    .filter(|s| !s.store_id.is_empty())
+                    .take(10)
+                    .map(|s| s.store_id.clone())
+                    .collect();
+                if !store_ids.is_empty() {
+                    if let Ok(mut avail_url) = Url::parse(&format!(
+                        "{origin}/itxrest/1/bam/store/{sid}/physical-store/product/availability"
+                    )) {
+                        avail_url
+                            .query_pairs_mut()
+                            .append_pair("physicalStoreIds", &store_ids.join(","))
+                            .append_pair("skus", &skus.join(","))
+                            .append_pair("datatype", "json");
+                        if let Ok(raw) =
+                            self.get_json_with_akamai(&avail_url, &snapshot.product_url).await
+                        {
+                            stock_verified =
+                                merge_store_availability_json(&raw, &mut stores, &snapshot.sizes);
+                        }
+                    }
+                }
+            }
+        }
+
+        let notice = if stores.is_empty() {
+            Some(if lang == "tr" {
+                "Seçilen konum ve yarıçapta mağaza verisi alınamadı (Zara bölge erişimi kısıtlı olabilir). Ürünü Zara'da açarak 'Mağazada Stok' menüsünü doğrudan kontrol edebilirsiniz.".to_string()
+            } else {
+                "No nearby store data could be retrieved for this area (Zara may require an interactive session). You can open the product on Zara to check In-Store Availability directly.".to_string()
+            })
+        } else if !stock_verified {
+            Some(if lang == "tr" {
+                "Yakındaki Zara mağazaları listelendi. Canlı raf stoğu Zara tarayıcı oturumu gerektirdiği için beden stoğunu 'Zara'da Aç' ile doğrudan görebilirsiniz.".to_string()
+            } else {
+                "Nearby Zara stores found. Live shelf stock requires a Zara browser session — click 'Open on Zara' to verify in-store sizes directly.".to_string()
+            })
+        } else {
+            None
+        };
+
+        Ok(StoreStockResult {
+            item_id: item_id.to_string(),
+            location_label,
+            checked_at: Local::now().format("%H:%M:%S").to_string(),
+            stores,
+            stock_verified,
+            notice,
+        })
     }
 }
 
@@ -1263,5 +1901,67 @@ mod tests {
             Some("https://static.zara.net/img.jpg?w=900")
         );
         assert!(snap.sizes[0].is_available && snap.sizes[0].is_target_m);
+    }
+
+    #[test]
+    fn parses_location_coords_and_builtin_cities() {
+        assert_eq!(parse_coords_query("41.0082, 28.9784"), Some((41.0082, 28.9784)));
+        assert_eq!(parse_coords_query("99.0, 28.0"), None);
+        assert_eq!(builtin_city_coords("İstanbul").map(|x| x.2), Some("İstanbul"));
+        assert_eq!(builtin_city_coords("kadıköy").map(|x| x.2), Some("Kadıköy, İstanbul"));
+        assert!(haversine_km(41.0082, 28.9784, 40.9909, 29.0293) < 6.0);
+    }
+
+    #[test]
+    fn parses_physical_stores_and_merges_sku_stock() {
+        let stores_json = r#"{
+            "stores": [
+                {
+                    "id": 3925,
+                    "name": "ZARA ISTANBUL CEVAHIR",
+                    "city": "Istanbul",
+                    "addressLines": ["Buyukdere Cad. No:22"],
+                    "latitude": 41.0628,
+                    "longitude": 28.9927
+                },
+                {
+                    "id": 9999,
+                    "name": "ZARA FAR AWAY",
+                    "city": "Ankara",
+                    "latitude": 39.9334,
+                    "longitude": 32.8597
+                }
+            ]
+        }"#;
+        let mut stores = parse_physical_stores_json(stores_json, 41.0082, 28.9784, 25);
+        assert_eq!(stores.len(), 1);
+        assert_eq!(stores[0].store_id, "3925");
+        assert!(stores[0].distance_km.unwrap() < 10.0);
+
+        let sizes = vec![SizeInfo {
+            id: Some(3),
+            sku: Some(607617922),
+            name: "M".to_string(),
+            availability: SizeAvailability::OutOfStock,
+            status_key: "out_of_stock".to_string(),
+            status_label: "Tükendi".to_string(),
+            is_available: false,
+            is_target_m: true,
+        }];
+        let avail_json = r#"{
+            "physicalStores": [
+                {
+                    "physicalStoreId": "3925",
+                    "skus": [
+                        { "sku": 607617922, "availability": "in_stock", "units": 4 }
+                    ]
+                }
+            ]
+        }"#;
+        assert!(merge_store_availability_json(avail_json, &mut stores, &sizes));
+        assert_eq!(stores[0].size_stocks.len(), 1);
+        assert_eq!(stores[0].size_stocks[0].size_name, "M");
+        assert_eq!(stores[0].size_stocks[0].status_key, "in_stock");
+        assert_eq!(stores[0].size_stocks[0].units, Some(4));
     }
 }
