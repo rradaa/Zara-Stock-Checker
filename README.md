@@ -2,7 +2,7 @@
   <img src="assets/app-logo.png" width="108" alt="Zara Stock Checker logo" />
 </p>
 
-<h1 align="center">Zara Stock Checker v1.0.6</h1>
+<h1 align="center">Zara Stock Checker v1.0.7</h1>
 
 <p align="center">
   Unofficial desktop stock monitor for <strong>Zara</strong> built with <strong>Rust + WebView2</strong>.<br />
@@ -27,7 +27,7 @@
 - **Do Not Disturb & Windows Startup:** Schedule quiet hours (e.g. `01:00–08:00`) to automatically mute alerts, and optionally launch with Windows via the current user's startup registry.
 - **Nearby Physical Store Lookup:** On-demand search for nearby Zara stores by city, district, or coordinates with distance and map links.
 - **System Tray & Start Minimized:** Closing the window hides it quietly to the Windows system tray so monitoring keeps running in the background.
-- **Maintenance & Reliability:** One-click **Clear Cache** (clears in-memory images and WebView2 fallback profile), session diagnostics/health stats, optional **GitHub Release update check**, Akamai interstitial recovery, exponential backoff, and sleep prevention.
+- **Maintenance & Adaptive Scheduling:** Starvation-free weighted scheduler with restock-wave priority, RFC 6298 latency-aware pacing, per-item 404 isolation, bounded 48 MiB LRU image cache, one-click **Clear Cache**, session diagnostics, optional **GitHub Release update check**, Akamai interstitial recovery, and sleep prevention.
 - **Automatic TR / EN Localization:** Detects Windows system language automatically (`tr` or `en`) with an instant `TR | EN` switcher in the top bar.
 
 ## Build & Run (Windows)

@@ -3,8 +3,8 @@ use regex::Regex;
 use reqwest::{header, Client};
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use std::sync::OnceLock;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use url::Url;
 
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -1241,6 +1241,10 @@ impl ZaraClient {
         let client = Client::builder()
             .cookie_store(true)
             .default_headers(default_headers)
+            .tcp_nodelay(true)
+            .tcp_keepalive(Duration::from_secs(30))
+            .pool_idle_timeout(Duration::from_secs(150))
+            .pool_max_idle_per_host(4)
             .timeout(Duration::from_secs(20))
             .connect_timeout(Duration::from_secs(10))
             .build()
@@ -1512,7 +1516,7 @@ impl ZaraClient {
         let resp = self
             .client
             .get(geo_url)
-            .header(header::USER_AGENT, "ZaraStockChecker/1.0.6 (desktop-app)")
+            .header(header::USER_AGENT, "ZaraStockChecker/1.0.7 (desktop-app)")
             .timeout(Duration::from_secs(10))
             .send()
             .await
@@ -1672,7 +1676,8 @@ impl ZaraClient {
         let (current_cc, _) = extract_country_and_locale(&snapshot.product_url);
         let fx_fut = fetch_fx_rates_to_try(&self.client);
         let regions_fut = async {
-            let mut entries = Vec::with_capacity(REGIONS.len());
+            let mut handles = Vec::with_capacity(REGIONS.len());
+            let mut remote_idx: u64 = 0;
             for &(code, cc, loc, ccy) in REGIONS {
                 let is_current = current_cc.eq_ignore_ascii_case(code)
                     || (code == "UK" && current_cc.eq_ignore_ascii_case("GB"));
@@ -1682,27 +1687,45 @@ impl ZaraClient {
                     match build_regional_product_url(&snapshot.product_url, cc, loc) {
                         Ok(u) => u,
                         Err(e) => {
-                            entries.push((code, ccy, String::new(), is_current, Err(e)));
+                            handles.push(tokio::spawn(async move {
+                                (code, ccy, String::new(), is_current, Err(e))
+                            }));
                             continue;
                         }
                     }
                 };
                 if is_current {
-                    entries.push((code, ccy, url, true, Ok(snapshot.clone())));
+                    let snap_clone = snapshot.clone();
+                    handles.push(tokio::spawn(async move {
+                        (code, ccy, url, true, Ok(snap_clone))
+                    }));
                 } else {
-                    let res = fetch_regional_product_with_fallback(
-                        &url,
-                        cc,
-                        loc,
-                        &snapshot.display_reference,
-                    )
-                    .await;
-                    let resolved_url = res
-                        .as_ref()
-                        .map(|s| s.product_url.clone())
-                        .unwrap_or_else(|_| url.clone());
-                    entries.push((code, ccy, resolved_url, false, res));
-                    tokio::time::sleep(Duration::from_millis(160)).await;
+                    let stagger_ms = remote_idx * 110;
+                    remote_idx += 1;
+                    let disp_ref = snapshot.display_reference.clone();
+                    handles.push(tokio::spawn(async move {
+                        if stagger_ms > 0 {
+                            tokio::time::sleep(Duration::from_millis(stagger_ms)).await;
+                        }
+                        let res = fetch_regional_product_with_fallback(
+                            &url,
+                            cc,
+                            loc,
+                            &disp_ref,
+                        )
+                        .await;
+                        let resolved_url = res
+                            .as_ref()
+                            .map(|s| s.product_url.clone())
+                            .unwrap_or_else(|_| url.clone());
+                        (code, ccy, resolved_url, false, res)
+                    }));
+                }
+            }
+            let mut entries = Vec::with_capacity(handles.len());
+            for handle in handles {
+                if let Ok(entry) = handle.await {
+                    entries.push(entry);
                 }
             }
             entries
@@ -1898,6 +1921,20 @@ pub fn build_regional_product_url(
 }
 
 pub async fn fetch_fx_rates_to_try(client: &Client) -> RegionRateInfo {
+    const FX_CACHE_TTL_SECS: u64 = 1800;
+    static FX_CACHE: OnceLock<Mutex<Option<(Instant, RegionRateInfo)>>> = OnceLock::new();
+    let cache = FX_CACHE.get_or_init(|| Mutex::new(None));
+
+    if let Ok(guard) = cache.lock() {
+        if let Some((fetched_at, ref info)) = *guard {
+            if fetched_at.elapsed() < Duration::from_secs(FX_CACHE_TTL_SECS)
+                && info.eur_to_try.is_some()
+            {
+                return info.clone();
+            }
+        }
+    }
+
     let endpoints = [
         "https://api.frankfurter.dev/v1/latest?base=EUR&symbols=TRY,GBP",
         "https://api.frankfurter.app/latest?from=EUR&to=TRY,GBP",
@@ -1931,11 +1968,15 @@ pub async fn fetch_fx_rates_to_try(client: &Client) -> RegionRateInfo {
             .and_then(|v| v.as_str())
             .map(|s| s.to_string());
         if eur_to_try.is_some() {
-            return RegionRateInfo {
+            let info = RegionRateInfo {
                 eur_to_try,
                 gbp_to_try,
                 date,
             };
+            if let Ok(mut guard) = cache.lock() {
+                *guard = Some((Instant::now(), info.clone()));
+            }
+            return info;
         }
     }
     RegionRateInfo::default()

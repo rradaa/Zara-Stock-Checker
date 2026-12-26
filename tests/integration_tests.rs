@@ -1,4 +1,9 @@
-use zara_stock_checker::monitor::{compute_next_delay_secs, StockTracker, MAX_BACKOFF_SECS};
+use std::time::{Duration, Instant};
+use zara_stock_checker::monitor::{
+    compute_adaptive_delay_secs, compute_next_delay_secs, not_found_cooldown_secs,
+    AdaptiveScheduler, ItemScheduleInput, LatencyEstimator, SchedulerDecision, StockTracker,
+    MAX_BACKOFF_SECS,
+};
 use zara_stock_checker::zara::{
     build_ajax_url, extract_store_id, format_price_for_url, is_size_m, parse_akamai_meta_refresh,
     parse_product_json, FetchError, SizeAvailability, SizeInfo, ZaraClient,
@@ -224,6 +229,55 @@ fn extract_store_id_and_meta_refresh_handle_edge_cases() {
         Some("10701")
     );
 }
+
+#[test]
+fn adaptive_delay_and_ewma_congestion_respect_safety_bounds() {
+    let mut est = LatencyEstimator::new();
+    for _ in 0..5 {
+        est.record_success(250);
+    }
+    let cf_rl = est.record_rate_limit();
+    assert!(cf_rl >= 1.35 && cf_rl <= 1.75);
+
+    for _ in 0..40 {
+        let d_single = compute_adaptive_delay_secs(45, 0, 1, cf_rl);
+        let d_multi = compute_adaptive_delay_secs(45, 0, 5, cf_rl);
+        assert!(d_single >= 36);
+        assert!(d_multi >= 15);
+    }
+
+    assert_eq!(not_found_cooldown_secs(0), 0);
+    assert_eq!(not_found_cooldown_secs(1), 300);
+    assert_eq!(not_found_cooldown_secs(10), 3600);
+
+    let mut sched = AdaptiveScheduler::new();
+    let t0 = Instant::now();
+    let item_a = ItemScheduleInput {
+        id: "a".to_string(),
+        pinned: false,
+        is_active_view: false,
+        has_target_coming_or_back_soon: false,
+        has_any_low_stock: false,
+        all_targets_in_stock: false,
+    };
+    let item_b = ItemScheduleInput {
+        id: "b".to_string(),
+        pinned: false,
+        is_active_view: false,
+        has_target_coming_or_back_soon: false,
+        has_any_low_stock: false,
+        all_targets_in_stock: false,
+    };
+    sched.record_checked("a", t0, false);
+    sched.record_checked("b", t0, true);
+    // Item B just had a stock wave change -> Hawkes boost prioritizes it at equal elapsed time
+    assert_eq!(
+        sched.select_next(&[item_a, item_b], t0 + Duration::from_secs(30)),
+        SchedulerDecision::RunNow("b".to_string())
+    );
+}
+
+
 
 /// Optional live integration test. Set `ZARA_TEST_URL` and run:
 /// `cargo test -- --ignored live_zara_client_fetches_product`

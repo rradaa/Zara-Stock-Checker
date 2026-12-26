@@ -26,14 +26,17 @@ use zara_stock_checker::config::{
     normalize_theme, normalize_watchlist_sort, sanitize_short_text, AppConfig, PricePoint,
     WatchedItem,
 };
-use zara_stock_checker::monitor::{compute_next_delay_secs, StockTracker, ALLOWED_INTERVALS};
+use zara_stock_checker::monitor::{
+    compute_adaptive_delay_secs, AdaptiveScheduler, ItemScheduleInput, LatencyEstimator,
+    SchedulerDecision, StockTracker, ALLOWED_INTERVALS,
+};
 use zara_stock_checker::notify_remote::{
     is_valid_webhook_url, normalize_ntfy_topic, send_remote_notification_localized,
 };
 use zara_stock_checker::power;
 use zara_stock_checker::zara::{
     build_ajax_url, detect_inditex_brand, extract_v1_param, parse_product_json, ColorVariant,
-    ProductSnapshot, RegionCompareResult, SizeInfo, StoreStockResult, ZaraClient,
+    FetchError, ProductSnapshot, RegionCompareResult, SizeInfo, StoreStockResult, ZaraClient,
 };
 
 #[cfg(windows)]
@@ -162,6 +165,8 @@ const WEBVIEW_FALLBACK_TIMEOUT_SECS: u64 = 18;
 const WATCHDOG_ERROR_THRESHOLD: u32 = 4;
 const MAX_CACHED_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_GALLERY_CACHE_PER_ITEM: usize = 6;
+const MAX_TOTAL_IMAGE_CACHE_BYTES: usize = 48 * 1024 * 1024;
+const MAX_CONCURRENT_IMAGE_DOWNLOADS: usize = 3;
 
 const FALLBACK_INIT_SCRIPT: &str = r#"
 (function() {
@@ -210,13 +215,98 @@ struct CachedProductImage {
     content_type: String,
 }
 
-type ImageCacheMap = Arc<RwLock<HashMap<String, Vec<CachedProductImage>>>>;
+struct CachedGallery {
+    images: Vec<CachedProductImage>,
+    byte_size: usize,
+    last_access: AtomicU64,
+}
 
-fn read_image_cache(cache: &ImageCacheMap) -> RwLockReadGuard<'_, HashMap<String, Vec<CachedProductImage>>> {
+struct BoundedImageCache {
+    entries: HashMap<String, CachedGallery>,
+    total_bytes: usize,
+    max_bytes: usize,
+    access_clock: AtomicU64,
+}
+
+impl BoundedImageCache {
+    fn new(max_bytes: usize) -> Self {
+        Self {
+            entries: HashMap::new(),
+            total_bytes: 0,
+            max_bytes,
+            access_clock: AtomicU64::new(1),
+        }
+    }
+
+    fn get(&self, item_id: &str, idx: usize) -> Option<CachedProductImage> {
+        let gallery = self.entries.get(item_id)?;
+        let tick = self.access_clock.fetch_add(1, Ordering::Relaxed);
+        gallery.last_access.store(tick, Ordering::Relaxed);
+        gallery.images.get(idx).cloned()
+    }
+
+    fn insert(
+        &mut self,
+        item_id: String,
+        images: Vec<CachedProductImage>,
+        protect_id: Option<&str>,
+    ) -> Vec<String> {
+        if let Some(old) = self.entries.remove(&item_id) {
+            self.total_bytes = self.total_bytes.saturating_sub(old.byte_size);
+        }
+        let byte_size: usize = images.iter().map(|img| img.bytes.len()).sum();
+        let tick = self.access_clock.fetch_add(1, Ordering::Relaxed);
+        self.total_bytes = self.total_bytes.saturating_add(byte_size);
+        self.entries.insert(
+            item_id.clone(),
+            CachedGallery {
+                images,
+                byte_size,
+                last_access: AtomicU64::new(tick),
+            },
+        );
+
+        let mut evicted = Vec::new();
+        while self.total_bytes > self.max_bytes {
+            let victim = self
+                .entries
+                .iter()
+                .filter(|(k, _)| {
+                    k.as_str() != item_id.as_str()
+                        && protect_id.map(|p| k.as_str() != p).unwrap_or(true)
+                })
+                .min_by_key(|(_, g)| g.last_access.load(Ordering::Relaxed))
+                .map(|(k, _)| k.clone());
+            let Some(victim_id) = victim else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&victim_id) {
+                self.total_bytes = self.total_bytes.saturating_sub(removed.byte_size);
+                evicted.push(victim_id);
+            }
+        }
+        evicted
+    }
+
+    fn remove(&mut self, item_id: &str) {
+        if let Some(removed) = self.entries.remove(item_id) {
+            self.total_bytes = self.total_bytes.saturating_sub(removed.byte_size);
+        }
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.total_bytes = 0;
+    }
+}
+
+type ImageCacheMap = Arc<RwLock<BoundedImageCache>>;
+
+fn read_image_cache(cache: &ImageCacheMap) -> RwLockReadGuard<'_, BoundedImageCache> {
     cache.read().unwrap_or_else(|p| p.into_inner())
 }
 
-fn write_image_cache(cache: &ImageCacheMap) -> RwLockWriteGuard<'_, HashMap<String, Vec<CachedProductImage>>> {
+fn write_image_cache(cache: &ImageCacheMap) -> RwLockWriteGuard<'_, BoundedImageCache> {
     cache.write().unwrap_or_else(|p| p.into_inner())
 }
 
@@ -261,6 +351,10 @@ fn shared_image_client() -> Option<&'static reqwest::Client> {
     CLIENT
         .get_or_init(|| {
             reqwest::Client::builder()
+                .tcp_nodelay(true)
+                .tcp_keepalive(Duration::from_secs(30))
+                .pool_idle_timeout(Duration::from_secs(60))
+                .pool_max_idle_per_host(4)
                 .timeout(Duration::from_secs(12))
                 .connect_timeout(Duration::from_secs(6))
                 .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
@@ -629,6 +723,7 @@ struct FallbackPending {
 #[derive(Debug)]
 enum UserEvent {
     SyncUi,
+    ForceSyncUi,
     RevealInitialWindow,
     ShowMainWindow,
     ActivateRedScreen,
@@ -919,6 +1014,7 @@ struct SharedAppState {
     alert_sizes: Vec<String>,
     alert_item_id: Option<String>,
     priority_item_id: Option<String>,
+    clear_cooldown_items: HashSet<String>,
     alarm: AlarmController,
 }
 
@@ -983,6 +1079,7 @@ impl SharedAppState {
             alert_sizes: Vec::new(),
             alert_item_id: None,
             priority_item_id: None,
+            clear_cooldown_items: HashSet::new(),
             alarm,
         }
     }
@@ -1390,28 +1487,13 @@ fn spawn_remote_notify_task(
     });
 }
 
-fn compute_per_step_delay_secs(state: &SharedAppState, base_secs: u64, errors: u32) -> u64 {
-    let delay = compute_next_delay_secs(base_secs, errors);
-    if errors > 0 {
-        return delay;
-    }
-    let now = now_epoch_secs();
-    let divisor = state
-        .config
-        .watchlist
-        .iter()
-        .filter(|w| !w.paused && !w.purchased && !w.is_snoozed(now))
-        .count()
-        .max(1) as u64;
-    (delay / divisor).max(15)
-}
-
 fn spawn_polling_runtime(
     state: Arc<Mutex<SharedAppState>>,
     image_cache: ImageCacheMap,
     proxy: EventLoopProxy<UserEvent>,
     wake_notify: Arc<Notify>,
     window_visible: Arc<AtomicBool>,
+    window_minimized: Arc<AtomicBool>,
 ) -> tokio::runtime::Handle {
     let (handle_tx, handle_rx) = std::sync::mpsc::channel();
 
@@ -1437,7 +1519,11 @@ fn spawn_polling_runtime(
             };
 
             let mut trackers: HashMap<(String, String), StockTracker> = HashMap::new();
-            let mut round_robin_idx: usize = 0;
+            let mut scheduler = AdaptiveScheduler::new();
+            let mut latency_estimator = LatencyEstimator::new();
+            let image_semaphore = Arc::new(tokio::sync::Semaphore::new(
+                MAX_CONCURRENT_IMAGE_DOWNLOADS,
+            ));
 
             // Automatic GitHub update check on startup
             {
@@ -1463,11 +1549,12 @@ fn spawn_polling_runtime(
                 }
             }
 
-            // 1-second UI countdown & snooze-expiry ticker
+            // 1-second UI countdown & snooze-expiry ticker (pauses UI IPC while hidden/minimized)
             let tick_state = Arc::clone(&state);
             let tick_proxy = proxy.clone();
             let tick_wake = Arc::clone(&wake_notify);
             let tick_visible = Arc::clone(&window_visible);
+            let tick_minimized = Arc::clone(&window_minimized);
             tokio::spawn(async move {
                 let mut ticker = tokio::time::interval(Duration::from_secs(1));
                 let mut last_dnd_active = lock_state(&tick_state).config.is_dnd_active_now();
@@ -1499,31 +1586,84 @@ fn spawn_polling_runtime(
                     if expired_snooze {
                         tick_wake.notify_one();
                     }
-                    let visible = tick_visible.load(Ordering::Relaxed);
-                    if (should_tick && visible) || expired_snooze || dnd_changed {
+                    let ui_active = tick_visible.load(Ordering::Relaxed)
+                        && !tick_minimized.load(Ordering::Relaxed);
+                    if (should_tick && ui_active) || expired_snooze || dnd_changed {
                         let _ = tick_proxy.send_event(UserEvent::SyncUi);
                     }
                 }
             });
 
             loop {
-                // Wait until there is a runnable item and the countdown reaches zero
+                // Starvation-free Weighted EDF selection with Hawkes burst priority & 404 isolation
                 let target_item = loop {
-                    let now = now_epoch_secs();
-                    let (runnable, wait_dur, priority_id) = {
+                    let now_epoch = now_epoch_secs();
+                    let now_inst = Instant::now();
+                    let (runnable, schedule_inputs, wait_dur, priority_id, valid_ids) = {
                         let mut s = lock_state(&state);
-                        let items: Vec<(String, String, Vec<String>)> = if s.global_paused {
-                            Vec::new()
-                        } else {
-                            s.config
-                                .watchlist
-                                .iter()
-                                .filter(|w| !w.paused && !w.purchased && !w.is_snoozed(now))
-                                .map(|w| (w.id.clone(), w.url.clone(), w.target_sizes.clone()))
-                                .collect()
-                        };
+                        for cid in s.clear_cooldown_items.drain() {
+                            scheduler.clear_cooldown(&cid);
+                        }
+                        let valid_ids: HashSet<String> = s
+                            .config
+                            .watchlist
+                            .iter()
+                            .map(|w| w.id.clone())
+                            .collect();
+                        let active_id = s.config.active_item_id.clone();
+                        let mut items = Vec::new();
+                        let mut inputs = Vec::new();
+                        if !s.global_paused {
+                            for w in &s.config.watchlist {
+                                if w.paused || w.purchased || w.is_snoozed(now_epoch) {
+                                    continue;
+                                }
+                                items.push((w.id.clone(), w.url.clone()));
+                                let snap = s.snapshots.get(&w.id);
+                                let (coming_or_back, any_low, all_targets_ok) =
+                                    if let Some(sp) = snap {
+                                        let any_low = sp
+                                            .sizes
+                                            .iter()
+                                            .any(|sz| sz.status_key == "low_on_stock");
+                                        let coming = if w.target_sizes.is_empty() {
+                                            sp.sizes.iter().any(|sz| {
+                                                sz.status_key == "coming_soon"
+                                                    || sz.status_key == "back_soon"
+                                            })
+                                        } else {
+                                            sp.sizes.iter().any(|sz| {
+                                                (sz.status_key == "coming_soon"
+                                                    || sz.status_key == "back_soon")
+                                                    && w.target_sizes.iter().any(|t| {
+                                                        t.trim().eq_ignore_ascii_case(sz.name.trim())
+                                                    })
+                                            })
+                                        };
+                                        let all_ok = !w.target_sizes.is_empty()
+                                            && w.target_sizes.iter().all(|t| {
+                                                sp.sizes.iter().any(|sz| {
+                                                    sz.is_available
+                                                        && t.trim()
+                                                            .eq_ignore_ascii_case(sz.name.trim())
+                                                })
+                                            });
+                                        (coming, any_low, all_ok)
+                                    } else {
+                                        (false, false, false)
+                                    };
+                                inputs.push(ItemScheduleInput {
+                                    id: w.id.clone(),
+                                    pinned: w.pinned,
+                                    is_active_view: active_id.as_deref() == Some(w.id.as_str()),
+                                    has_target_coming_or_back_soon: coming_or_back,
+                                    has_any_low_stock: any_low,
+                                    all_targets_in_stock: all_targets_ok,
+                                });
+                            }
+                        }
                         let wait = match s.next_check_at {
-                            Some(deadline) => deadline.saturating_duration_since(Instant::now()),
+                            Some(deadline) => deadline.saturating_duration_since(now_inst),
                             None => Duration::ZERO,
                         };
                         if items.is_empty() {
@@ -1534,27 +1674,50 @@ fn spawn_polling_runtime(
                         } else {
                             None
                         };
-                        (items, wait, prio)
+                        (items, inputs, wait, prio, valid_ids)
                     };
+
+                    scheduler.retain_ids(&valid_ids);
 
                     if runnable.is_empty() {
                         wake_notify.notified().await;
                         continue;
                     }
-                    if wait_dur.is_zero() {
-                        if let Some(pid) = priority_id {
-                            if let Some(pos) = runnable.iter().position(|(id, _, _)| id == &pid) {
-                                round_robin_idx = pos.wrapping_add(1);
-                                break runnable[pos].clone();
+                    if !wait_dur.is_zero() {
+                        tokio::select! {
+                            _ = tokio::time::sleep(wait_dur) => {}
+                            _ = wake_notify.notified() => {}
+                        }
+                        continue;
+                    }
+                    if let Some(pid) = priority_id {
+                        if let Some(found) = runnable.iter().find(|(id, _)| id == &pid) {
+                            scheduler.clear_cooldown(&pid);
+                            break found.clone();
+                        }
+                    }
+                    match scheduler.select_next(&schedule_inputs, now_inst) {
+                        SchedulerDecision::RunNow(chosen_id) => {
+                            if let Some(found) = runnable.iter().find(|(id, _)| id == &chosen_id) {
+                                break found.clone();
+                            }
+                            break runnable[0].clone();
+                        }
+                        SchedulerDecision::WaitUntil(earliest_ready) => {
+                            {
+                                let mut s = lock_state(&state);
+                                s.next_check_at = Some(earliest_ready);
+                            }
+                            let _ = proxy.send_event(UserEvent::SyncUi);
+                            let sleep_for = earliest_ready.saturating_duration_since(Instant::now());
+                            tokio::select! {
+                                _ = tokio::time::sleep(sleep_for.max(Duration::from_secs(1))) => {}
+                                _ = wake_notify.notified() => {}
                             }
                         }
-                        let idx = round_robin_idx % runnable.len();
-                        round_robin_idx = round_robin_idx.wrapping_add(1);
-                        break runnable[idx].clone();
-                    }
-                    tokio::select! {
-                        _ = tokio::time::sleep(wait_dur) => {}
-                        _ = wake_notify.notified() => {}
+                        SchedulerDecision::Empty => {
+                            wake_notify.notified().await;
+                        }
                     }
                 };
 
@@ -1573,7 +1736,7 @@ fn spawn_polling_runtime(
                     });
                 }
 
-                let (item_id, product_url, _) = target_item;
+                let (item_id, product_url) = target_item;
 
                 {
                     let mut s = lock_state(&state);
@@ -1653,10 +1816,21 @@ fn spawn_polling_runtime(
                                 s.checks_total = s.checks_total.saturating_add(1);
                                 s.last_latency_ms = Some(latency_ms);
                                 if s.has_active_runnable_items() {
-                                    let per_step = compute_per_step_delay_secs(
-                                        &s,
+                                    let now_e = now_epoch_secs();
+                                    let runnable_ids: Vec<String> = s
+                                        .config
+                                        .watchlist
+                                        .iter()
+                                        .filter(|w| !w.paused && !w.purchased && !w.is_snoozed(now_e))
+                                        .map(|w| w.id.clone())
+                                        .collect();
+                                    let eligible =
+                                        scheduler.eligible_count(&runnable_ids, Instant::now());
+                                    let per_step = compute_adaptive_delay_secs(
                                         s.config.base_interval_secs,
                                         0,
+                                        eligible,
+                                        latency_estimator.congestion_factor(),
                                     );
                                     s.next_check_at =
                                         Some(Instant::now() + Duration::from_secs(per_step));
@@ -1706,12 +1880,15 @@ fn spawn_polling_runtime(
                                 let i_state = Arc::clone(&state);
                                 let i_cache = Arc::clone(&image_cache);
                                 let i_proxy = proxy.clone();
+                                let i_sem = Arc::clone(&image_semaphore);
                                 let i_id = item_id.clone();
                                 let i_url = product_url.clone();
                                 tokio::spawn(async move {
                                     let mut handles = Vec::with_capacity(urls_to_cache.len());
                                     for img_url in urls_to_cache {
+                                        let sem = Arc::clone(&i_sem);
                                         handles.push(tokio::spawn(async move {
+                                            let _permit = sem.acquire_owned().await.ok()?;
                                             download_product_image(&img_url).await
                                         }));
                                     }
@@ -1737,8 +1914,16 @@ fn spawn_polling_runtime(
                                                 s.attempted_image_urls.remove(&i_id);
                                             } else {
                                                 let count = downloaded.len();
-                                                write_image_cache(&i_cache)
-                                                    .insert(i_id.clone(), downloaded);
+                                                let active_id = s.config.active_item_id.clone();
+                                                let evicted = write_image_cache(&i_cache).insert(
+                                                    i_id.clone(),
+                                                    downloaded,
+                                                    active_id.as_deref(),
+                                                );
+                                                for ev_id in evicted {
+                                                    s.attempted_image_urls.remove(&ev_id);
+                                                    s.image_count_by_item.remove(&ev_id);
+                                                }
                                                 s.image_seq_counter =
                                                     s.image_seq_counter.saturating_add(1);
                                                 let seq = s.image_seq_counter;
@@ -1883,16 +2068,44 @@ fn spawn_polling_runtime(
                                 }
                             }
 
+                            let availability_changed = s
+                                .snapshots
+                                .get(&item_id)
+                                .map(|prev| {
+                                    prev.sizes.len() != snapshot.sizes.len()
+                                        || prev
+                                            .sizes
+                                            .iter()
+                                            .zip(snapshot.sizes.iter())
+                                            .any(|(a, b)| {
+                                                a.name != b.name || a.status_key != b.status_key
+                                            })
+                                })
+                                .unwrap_or(false);
+                            let now_inst = Instant::now();
+                            let cf = latency_estimator.record_success(latency_ms);
+                            scheduler.record_checked(&item_id, now_inst, availability_changed);
+
                             s.snapshots.insert(item_id.clone(), snapshot);
 
                             if s.has_active_runnable_items() {
-                                let per_step = compute_per_step_delay_secs(
-                                    &s,
+                                let now_e = now_epoch_secs();
+                                let runnable_ids: Vec<String> = s
+                                    .config
+                                    .watchlist
+                                    .iter()
+                                    .filter(|w| !w.paused && !w.purchased && !w.is_snoozed(now_e))
+                                    .map(|w| w.id.clone())
+                                    .collect();
+                                let eligible = scheduler.eligible_count(&runnable_ids, now_inst);
+                                let per_step = compute_adaptive_delay_secs(
                                     s.config.base_interval_secs,
                                     0,
+                                    eligible,
+                                    cf,
                                 );
                                 s.next_check_at =
-                                    Some(Instant::now() + Duration::from_secs(per_step));
+                                    Some(now_inst + Duration::from_secs(per_step));
                             }
                         }
 
@@ -1996,10 +2209,21 @@ fn spawn_polling_runtime(
                             s.checks_total = s.checks_total.saturating_add(1);
                             s.last_latency_ms = Some(latency_ms);
                             if s.has_active_runnable_items() {
-                                let delay = compute_per_step_delay_secs(
-                                    &s,
+                                let now_e = now_epoch_secs();
+                                let runnable_ids: Vec<String> = s
+                                    .config
+                                    .watchlist
+                                    .iter()
+                                    .filter(|w| !w.paused && !w.purchased && !w.is_snoozed(now_e))
+                                    .map(|w| w.id.clone())
+                                    .collect();
+                                let eligible =
+                                    scheduler.eligible_count(&runnable_ids, Instant::now());
+                                let delay = compute_adaptive_delay_secs(
                                     s.config.base_interval_secs,
                                     s.consecutive_errors,
+                                    eligible,
+                                    latency_estimator.congestion_factor(),
                                 );
                                 s.next_check_at = Some(Instant::now() + Duration::from_secs(delay));
                             }
@@ -2014,35 +2238,93 @@ fn spawn_polling_runtime(
                         let lang;
                         {
                             let mut s = lock_state(&state);
+                            let now_inst = Instant::now();
                             lang = s.lang().to_string();
                             s.is_checking = false;
                             s.checks_total = s.checks_total.saturating_add(1);
                             s.checks_failed = s.checks_failed.saturating_add(1);
                             s.last_latency_ms = Some(latency_ms);
-                            if err.should_backoff() {
-                                s.consecutive_errors = s.consecutive_errors.saturating_add(1);
-                            }
-                            if s.consecutive_errors == WATCHDOG_ERROR_THRESHOLD
-                                && !s.watchdog_alerted
-                            {
-                                s.watchdog_alerted = true;
-                                trigger_watchdog = true;
-                            }
-                            let delay = compute_per_step_delay_secs(
-                                &s,
-                                s.config.base_interval_secs,
-                                s.consecutive_errors,
-                            );
-                            if s.has_active_runnable_items() {
-                                s.next_check_at = Some(Instant::now() + Duration::from_secs(delay));
-                            }
                             sound_muted = s.config.sound_muted || s.config.is_dnd_active_now();
                             ntfy_topic = s.config.ntfy_topic.clone();
                             webhook_url = s.config.webhook_url.clone();
-                            s.push_log(
-                                format!("{} · {delay}s", err.display_localized(&lang)),
-                                "error",
-                            );
+
+                            if matches!(err, FetchError::ProductNotFound(_)) {
+                                // Isolate 404/410 per-item so healthy items are never throttled
+                                let cd_secs = scheduler.record_not_found(&item_id, now_inst);
+                                let cd_mins = cd_secs / 60;
+                                s.push_log(
+                                    format!(
+                                        "{} · {} {}",
+                                        err.display_localized(&lang),
+                                        cd_mins,
+                                        tr(&lang, "dk", "min")
+                                    ),
+                                    "error",
+                                );
+                                if s.has_active_runnable_items() {
+                                    let now_e = now_epoch_secs();
+                                    let runnable_ids: Vec<String> = s
+                                        .config
+                                        .watchlist
+                                        .iter()
+                                        .filter(|w| {
+                                            !w.paused && !w.purchased && !w.is_snoozed(now_e)
+                                        })
+                                        .map(|w| w.id.clone())
+                                        .collect();
+                                    let eligible =
+                                        scheduler.eligible_count(&runnable_ids, now_inst);
+                                    if eligible > 0 {
+                                        let delay = compute_adaptive_delay_secs(
+                                            s.config.base_interval_secs,
+                                            s.consecutive_errors,
+                                            eligible,
+                                            latency_estimator.congestion_factor(),
+                                        );
+                                        s.next_check_at =
+                                            Some(now_inst + Duration::from_secs(delay));
+                                    } else {
+                                        s.next_check_at = None;
+                                    }
+                                }
+                            } else {
+                                scheduler.record_transient_error(&item_id, now_inst);
+                                if matches!(err, FetchError::RateLimitedOrBlocked { .. }) {
+                                    latency_estimator.record_rate_limit();
+                                }
+                                if err.should_backoff() {
+                                    s.consecutive_errors = s.consecutive_errors.saturating_add(1);
+                                }
+                                if s.consecutive_errors == WATCHDOG_ERROR_THRESHOLD
+                                    && !s.watchdog_alerted
+                                {
+                                    s.watchdog_alerted = true;
+                                    trigger_watchdog = true;
+                                }
+                                let now_e = now_epoch_secs();
+                                let runnable_ids: Vec<String> = s
+                                    .config
+                                    .watchlist
+                                    .iter()
+                                    .filter(|w| !w.paused && !w.purchased && !w.is_snoozed(now_e))
+                                    .map(|w| w.id.clone())
+                                    .collect();
+                                let eligible =
+                                    scheduler.eligible_count(&runnable_ids, now_inst).max(1);
+                                let delay = compute_adaptive_delay_secs(
+                                    s.config.base_interval_secs,
+                                    s.consecutive_errors,
+                                    eligible,
+                                    latency_estimator.congestion_factor(),
+                                );
+                                if s.has_active_runnable_items() {
+                                    s.next_check_at = Some(now_inst + Duration::from_secs(delay));
+                                }
+                                s.push_log(
+                                    format!("{} · {delay}s", err.display_localized(&lang)),
+                                    "error",
+                                );
+                            }
                         }
                         let _ = proxy.send_event(UserEvent::SyncUi);
                         if trigger_watchdog {
@@ -2079,20 +2361,169 @@ fn spawn_polling_runtime(
         .expect("Failed to receive Tokio runtime handle")
 }
 
-fn push_state_to_webview_payload(webview: &WebView, payload: &UiStatePayload) {
-    let mut script = Vec::with_capacity(4096);
-    script.extend_from_slice(b"window.__APP_UPDATE__ && window.__APP_UPDATE__(");
-    if serde_json::to_writer(&mut script, payload).is_ok() {
-        script.extend_from_slice(b");");
-        if let Ok(script_str) = String::from_utf8(script) {
-            let _ = webview.evaluate_script(&script_str);
-        }
+fn theme_bg_rgba(theme: &str) -> (u8, u8, u8, u8) {
+    match theme {
+        "obsidian" => (0, 0, 0, 255),
+        "porcelain" => (243, 244, 246, 255),
+        _ => (22, 16, 20, 255),
     }
 }
 
-fn push_state_to_webview(webview: &WebView, state: &Arc<Mutex<SharedAppState>>) {
-    let payload = lock_state(state).to_ui_payload();
-    push_state_to_webview_payload(webview, &payload);
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+/// Builds the document_start init script:
+/// 1. Restores live `{theme, language, cutout_mode}` from `window.name` (validated) so any
+///    reload never reverts to startup plum state.
+/// 2. Applies `data-theme`, background-color, color-scheme, and neutral text color before
+///    `<style>` parses (zero plum/scrollbar flash).
+/// 3. Intercepts `Ctrl+R` / `Ctrl+Shift+R` / `F5` and performs an in-place zero-flicker
+///    state refresh via IPC instead of tearing down WebView2.
+fn build_initial_state_script(payload: &UiStatePayload) -> String {
+    let json = serde_json::to_string(payload)
+        .unwrap_or_else(|_| "null".to_string())
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
+        .replace("</", "<\\/");
+
+    format!(
+        r#"(function(){{
+  var st = {json};
+  var prefs = null;
+  try {{
+    if (typeof window.name === 'string' && window.name.indexOf('__ZSC_PREFS__:') === 0) {{
+      prefs = JSON.parse(window.name.slice(14));
+    }}
+  }} catch(_) {{}}
+  if (!prefs) {{
+    try {{
+      var ls = localStorage.getItem('__zsc_prefs__');
+      if (ls) prefs = JSON.parse(ls);
+    }} catch(_) {{}}
+  }}
+  if (prefs && typeof prefs === 'object' && st && typeof st === 'object') {{
+    var t = String(prefs.theme || '');
+    if (t === 'plum' || t === 'obsidian' || t === 'porcelain') st.theme = t;
+    var l = String(prefs.language || '');
+    if (l === 'tr' || l === 'en') st.language = l;
+    var cm = String(prefs.cutout_mode || '');
+    if (cm === 'original' || cm === 'balanced' || cm === 'strong') st.cutout_mode = cm;
+  }}
+  window.__INITIAL_STATE__ = st;
+
+  var theme = (st && st.theme) ? String(st.theme) : 'plum';
+  var bg = theme === 'obsidian' ? '#000000' : (theme === 'porcelain' ? '#f3f4f6' : '#161014');
+  var fg = theme === 'porcelain' ? '#18181b' : '#f4f4f5';
+  var scheme = theme === 'porcelain' ? 'light' : 'dark';
+
+  function paintRoot(root) {{
+    if (!root) return;
+    root.setAttribute('data-theme', theme);
+    root.style.backgroundColor = bg;
+    root.style.colorScheme = scheme;
+    if (!document.getElementById('zsc-theme-boot')) {{
+      try {{
+        var s = document.createElement('style');
+        s.id = 'zsc-theme-boot';
+        s.textContent = 'html,body{{background-color:' + bg + ' !important;color:' + fg + ' !important;color-scheme:' + scheme + ' !important;}}';
+        (document.head || root).appendChild(s);
+      }} catch(_) {{}}
+    }}
+  }}
+
+  if (document.documentElement) {{
+    paintRoot(document.documentElement);
+  }} else if (typeof MutationObserver !== 'undefined') {{
+    var obs = new MutationObserver(function() {{
+      if (document.documentElement) {{
+        paintRoot(document.documentElement);
+        obs.disconnect();
+      }}
+    }});
+    obs.observe(document, {{ childList: true }});
+  }}
+
+  document.addEventListener('DOMContentLoaded', function() {{
+    if (document.documentElement) {{
+      document.documentElement.setAttribute('data-theme', theme);
+      document.documentElement.style.backgroundColor = bg;
+      document.documentElement.style.colorScheme = scheme;
+    }}
+    var boot = document.getElementById('zsc-theme-boot');
+    if (boot && boot.parentNode) boot.parentNode.removeChild(boot);
+  }}, {{ once: true }});
+
+  window.addEventListener('keydown', function(e) {{
+    var k = (e.key || '').toLowerCase();
+    var isReload = (((e.ctrlKey || e.metaKey) && !e.altKey) && (k === 'r' || e.code === 'KeyR')) || e.key === 'F5';
+    if (isReload) {{
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (window.ipc && typeof window.ipc.postMessage === 'function') {{
+        window.ipc.postMessage(JSON.stringify({{ cmd: 'ready' }}));
+      }}
+    }}
+  }}, true);
+}})();"#
+    )
+}
+
+/// Reusable, zero-allocation WebView2 state pusher with FNV-1a payload deduplication
+/// and automatic native WebView2 background-color synchronization.
+struct UiPushCache {
+    scratch: Vec<u8>,
+    last_hash: u64,
+    last_theme: String,
+}
+
+impl UiPushCache {
+    fn new(initial_theme: String) -> Self {
+        Self {
+            scratch: Vec::with_capacity(8192),
+            last_hash: 0,
+            last_theme: initial_theme,
+        }
+    }
+
+    fn push(&mut self, webview: &WebView, payload: &UiStatePayload, force: bool) {
+        if payload.theme != self.last_theme {
+            let _ = webview.set_background_color(theme_bg_rgba(&payload.theme));
+            self.last_theme = payload.theme.clone();
+        }
+
+        const PREFIX: &[u8] = br#"(function(s){try{var m=JSON.stringify({theme:s.theme,language:s.language,cutout_mode:s.cutout_mode});window.name='__ZSC_PREFS__:'+m;try{localStorage.setItem('__zsc_prefs__',m);}catch(_){}var r=document.documentElement;if(r&&s.theme){r.setAttribute('data-theme',s.theme);r.style.backgroundColor=s.theme==='obsidian'?'#000000':(s.theme==='porcelain'?'#f3f4f6':'#161014');r.style.colorScheme=s.theme==='porcelain'?'light':'dark';}var b=document.getElementById('zsc-theme-boot');if(b&&b.parentNode)b.parentNode.removeChild(b);}catch(_){}if(window.__APP_UPDATE__)window.__APP_UPDATE__(s);})("#;
+        self.scratch.clear();
+        self.scratch.extend_from_slice(PREFIX);
+        let json_start = self.scratch.len();
+        if serde_json::to_writer(&mut self.scratch, payload).is_err() {
+            return;
+        }
+        let hash = fnv1a_64(&self.scratch[json_start..]);
+        if !force && hash == self.last_hash {
+            return;
+        }
+        self.last_hash = hash;
+        self.scratch.extend_from_slice(b");");
+        if let Ok(script_str) = std::str::from_utf8(&self.scratch) {
+            let _ = webview.evaluate_script(script_str);
+        }
+    }
+
+    fn push_state(
+        &mut self,
+        webview: &WebView,
+        state: &Arc<Mutex<SharedAppState>>,
+        force: bool,
+    ) {
+        let payload = lock_state(state).to_ui_payload();
+        self.push(webview, &payload, force);
+    }
 }
 
 fn main() {
@@ -2201,7 +2632,10 @@ fn main() {
 
     let has_tray = tray_icon.is_some();
     let window_visible = Arc::new(AtomicBool::new(false));
-    let image_cache: ImageCacheMap = Arc::new(RwLock::new(HashMap::new()));
+    let window_minimized = Arc::new(AtomicBool::new(false));
+    let image_cache: ImageCacheMap = Arc::new(RwLock::new(BoundedImageCache::new(
+        MAX_TOTAL_IMAGE_CACHE_BYTES,
+    )));
     let wake_notify = Arc::new(Notify::new());
     let rt_handle = spawn_polling_runtime(
         Arc::clone(&shared_state),
@@ -2209,6 +2643,7 @@ fn main() {
         proxy.clone(),
         Arc::clone(&wake_notify),
         Arc::clone(&window_visible),
+        Arc::clone(&window_minimized),
     );
 
     // Lazy WebView2 fallback state (initialized only if direct HTTP faces persistent challenge)
@@ -2229,18 +2664,12 @@ fn main() {
         Arc::new(tokio::sync::Mutex::new(None));
     let ipc_store_client = Arc::clone(&store_client);
 
-    let (initial_bg, initial_state_script) = {
+    let (initial_theme, initial_bg, initial_state_script) = {
         let payload = lock_state(&shared_state).to_ui_payload();
-        let bg: (u8, u8, u8, u8) = match payload.theme.as_str() {
-            "obsidian" => (0, 0, 0, 255),
-            "porcelain" => (243, 244, 246, 255),
-            _ => (22, 16, 20, 255),
-        };
-        let json = serde_json::to_string(&payload)
-            .unwrap_or_else(|_| "null".to_string())
-            .replace('\u{2028}', "\\u2028")
-            .replace('\u{2029}', "\\u2029");
-        (bg, format!("window.__INITIAL_STATE__ = {json};"))
+        let theme = payload.theme.clone();
+        let bg = theme_bg_rgba(&theme);
+        let script = build_initial_state_script(&payload);
+        (theme, bg, script)
     };
 
     if !start_minimized || !has_tray {
@@ -2292,16 +2721,13 @@ fn main() {
                     let target_id =
                         id_opt.or_else(|| lock_state(&proto_state).config.active_item_id.clone());
                     let guard = read_image_cache(&proto_cache);
-                    target_id
-                        .and_then(|id| guard.get(&id))
-                        .and_then(|list| list.get(idx))
-                        .cloned()
+                    target_id.and_then(|id| guard.get(&id, idx))
                 };
                 if let Some(img) = cached_opt {
                     return wry::http::Response::builder()
                         .status(200)
                         .header("Content-Type", img.content_type)
-                        .header("Cache-Control", "no-store")
+                        .header("Cache-Control", "private, max-age=300")
                         .header("Access-Control-Allow-Origin", "*")
                         .body(std::borrow::Cow::Owned((*img.bytes).clone()))
                         .unwrap();
@@ -2324,7 +2750,7 @@ fn main() {
             };
             match cmd {
                 IpcCommand::Ready => {
-                    let _ = ipc_proxy.send_event(UserEvent::SyncUi);
+                    let _ = ipc_proxy.send_event(UserEvent::ForceSyncUi);
                     let _ = ipc_proxy.send_event(UserEvent::RevealInitialWindow);
                 }
                 IpcCommand::TogglePause => {
@@ -2384,6 +2810,7 @@ fn main() {
                                         .active_item()
                                         .filter(|w| !w.paused && !w.purchased && !w.is_snoozed(now))
                                         .map(|w| w.id.clone());
+                                    if let Some(pid) = s.priority_item_id.clone() { s.clear_cooldown_items.insert(pid); }
                                     s.last_manual_check_at = Some(Instant::now());
                                     s.next_check_at = None;
                                     wake = true;
@@ -2402,8 +2829,19 @@ fn main() {
                             let mut s = lock_state(&ipc_state);
                             s.config.base_interval_secs = seconds;
                             if s.has_active_runnable_items() && !s.is_checking {
-                                let d =
-                                    compute_per_step_delay_secs(&s, seconds, s.consecutive_errors);
+                                let now_e = now_epoch_secs();
+                                let runnable_cnt = s
+                                    .config
+                                    .watchlist
+                                    .iter()
+                                    .filter(|w| !w.paused && !w.purchased && !w.is_snoozed(now_e))
+                                    .count();
+                                let d = compute_adaptive_delay_secs(
+                                    seconds,
+                                    s.consecutive_errors,
+                                    runnable_cnt,
+                                    1.0,
+                                );
                                 s.next_check_at = Some(Instant::now() + Duration::from_secs(d));
                             }
                             persist_config_snapshot(&s);
@@ -3066,6 +3504,11 @@ fn main() {
                                 item.snoozed_until_epoch = None;
                                 resumed = true;
                             }
+                        }
+                        if resumed {
+                            s.clear_cooldown_items.insert(id.clone());
+                        }
+                        if s.config.watchlist.iter().any(|w| w.id == id) {
                             s.sync_schedule_after_item_change(resumed);
                             persist_config_snapshot(&s);
                         }
@@ -3321,6 +3764,7 @@ fn main() {
     let _tray_guard = tray_icon;
     let mut last_sleep_prevented = should_prevent_sleep;
     let mut window_revealed = start_minimized && has_tray;
+    let mut ui_push = UiPushCache::new(initial_theme);
 
     event_loop.run(move |event, elwt, control_flow| {
         #[cfg(windows)]
@@ -3332,9 +3776,10 @@ fn main() {
                 if !window_revealed {
                     window_revealed = true;
                     window_visible.store(true, Ordering::Relaxed);
+                    window_minimized.store(false, Ordering::Relaxed);
                     window.set_visible(true);
                     window.set_focus();
-                    push_state_to_webview(&webview, &shared_state);
+                    ui_push.push_state(&webview, &shared_state, true);
                 }
             }
             Event::UserEvent(UserEvent::SyncUi) => {
@@ -3349,17 +3794,32 @@ fn main() {
                     power::apply_sleep_prevention(desired_sleep);
                     last_sleep_prevented = desired_sleep;
                 }
-                push_state_to_webview_payload(&webview, &payload);
+                ui_push.push(&webview, &payload, false);
+            }
+            Event::UserEvent(UserEvent::ForceSyncUi) => {
+                let (desired_sleep, payload) = {
+                    let s = lock_state(&shared_state);
+                    (
+                        s.config.prevent_sleep && s.has_active_runnable_items(),
+                        s.to_ui_payload(),
+                    )
+                };
+                if desired_sleep != last_sleep_prevented {
+                    power::apply_sleep_prevention(desired_sleep);
+                    last_sleep_prevented = desired_sleep;
+                }
+                ui_push.push(&webview, &payload, true);
             }
             Event::UserEvent(UserEvent::ShowMainWindow) => {
                 window_revealed = true;
                 window_visible.store(true, Ordering::Relaxed);
+                window_minimized.store(false, Ordering::Relaxed);
                 #[cfg(windows)]
                 alerts::restore_if_minimized(window.hwnd());
                 window.set_visible(true);
                 window.set_minimized(false);
                 window.set_focus();
-                push_state_to_webview(&webview, &shared_state);
+                ui_push.push_state(&webview, &shared_state, true);
             }
             Event::UserEvent(UserEvent::TrayCheckNow) => {
                 let should_wake = {
@@ -3378,6 +3838,7 @@ fn main() {
                                 .active_item()
                                 .filter(|w| !w.paused && !w.purchased && !w.is_snoozed(now))
                                 .map(|w| w.id.clone());
+                            if let Some(pid) = s.priority_item_id.clone() { s.clear_cooldown_items.insert(pid); }
                             s.next_check_at = None;
                             true
                         } else {
@@ -3390,7 +3851,7 @@ fn main() {
                 if should_wake {
                     wake_notify.notify_one();
                 }
-                push_state_to_webview(&webview, &shared_state);
+                ui_push.push_state(&webview, &shared_state, false);
             }
             Event::UserEvent(UserEvent::TrayTogglePauseAll) => {
                 let desired_sleep = {
@@ -3408,7 +3869,7 @@ fn main() {
                     last_sleep_prevented = desired_sleep;
                 }
                 wake_notify.notify_one();
-                push_state_to_webview(&webview, &shared_state);
+                ui_push.push_state(&webview, &shared_state, false);
             }
             Event::UserEvent(UserEvent::QuitApp) => {
                 let cfg_snap = {
@@ -3423,7 +3884,8 @@ fn main() {
             Event::UserEvent(UserEvent::ActivateRedScreen) => {
                 window_revealed = true;
                 window_visible.store(true, Ordering::Relaxed);
-                push_state_to_webview(&webview, &shared_state);
+                window_minimized.store(false, Ordering::Relaxed);
+                ui_push.push_state(&webview, &shared_state, true);
                 #[cfg(windows)]
                 alerts::restore_if_minimized(window.hwnd());
                 window.set_minimized(false);
@@ -3585,8 +4047,18 @@ fn main() {
                     };
                     if was_red {
                         deactivate_red_screen(&window);
-                        push_state_to_webview(&webview, &shared_state);
+                        ui_push.push_state(&webview, &shared_state, true);
                     }
+                }
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Resized(_),
+                ..
+            } => {
+                let now_min = window.is_minimized();
+                let prev_min = window_minimized.swap(now_min, Ordering::Relaxed);
+                if prev_min && !now_min && window_visible.load(Ordering::Relaxed) {
+                    ui_push.push_state(&webview, &shared_state, false);
                 }
             }
             Event::WindowEvent {
@@ -3606,7 +4078,7 @@ fn main() {
                     };
                     if was_red {
                         deactivate_red_screen(&window);
-                        push_state_to_webview(&webview, &shared_state);
+                        ui_push.push_state(&webview, &shared_state, true);
                     }
                     // Hide to system tray so monitoring continues quietly in background
                     window_visible.store(false, Ordering::Relaxed);
