@@ -1605,7 +1605,7 @@
       <div class="drawer-head">
         <div>
           <h2 id="st-heading">Settings</h2>
-          <span class="mono" id="st-version" style="font-size:11.5px; color:var(--muted);">v1.0.7</span>
+          <span class="mono" id="st-version" style="font-size:11.5px; color:var(--muted);">v1.0.8</span>
         </div>
         <button type="button" class="icon-btn" id="btn-close-settings">✕</button>
       </div>
@@ -3028,6 +3028,22 @@
         });
       }
 
+      function renderCountdown(state) {
+        var nextStr = t('waitingMeta');
+        if (state.watchlist && state.watchlist.length > 0) {
+          if (state.is_checking) nextStr = t('checkingNow');
+          else if (state.global_paused) nextStr = t('pausedMeta');
+          else if (typeof state.next_check_in_secs === 'number') nextStr = t('nextCheck').replace('{s}', state.next_check_in_secs);
+        }
+        document.getElementById('next-check-text').textContent = nextStr;
+      }
+
+      window.__APP_COUNTDOWN__ = function (seconds) {
+        if (!currentState) return;
+        currentState.next_check_in_secs = seconds;
+        renderCountdown(currentState);
+      };
+
       function renderState(state) {
         currentState = state;
         pruneGalleries(state);
@@ -3442,13 +3458,7 @@
         document.getElementById('btn-check-now').disabled = wl.length === 0 || state.is_checking;
         document.getElementById('btn-pause-all').disabled = wl.length === 0;
         document.getElementById('btn-pause-all').textContent = state.global_paused ? t('resumeAll') : t('pauseAll');
-        var nextStr = t('waitingMeta');
-        if (wl.length > 0) {
-          if (state.is_checking) nextStr = t('checkingNow');
-          else if (state.global_paused) nextStr = t('pausedMeta');
-          else if (typeof state.next_check_in_secs === 'number') nextStr = t('nextCheck').replace('{s}', state.next_check_in_secs);
-        }
-        document.getElementById('next-check-text').textContent = nextStr;
+        renderCountdown(state);
 
         // Price History tab (rebuild only when history, active item, or language changes)
         var hist = (activeObj && activeObj.price_history) ? activeObj.price_history.slice().reverse() : [];

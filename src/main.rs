@@ -519,7 +519,7 @@ fn config_writer_slot() -> &'static Arc<ConfigWriterSlot> {
                     drop(guard);
                     if let Some(c) = cfg {
                         let _io = worker.io_lock.lock().unwrap_or_else(|p| p.into_inner());
-                        let _ = c.save();
+                        let _ = c.save_owned();
                     }
                     guard = worker.pending.lock().unwrap_or_else(|p| p.into_inner());
                 }
@@ -723,6 +723,7 @@ struct FallbackPending {
 #[derive(Debug)]
 enum UserEvent {
     SyncUi,
+    CountdownTick,
     ForceSyncUi,
     RevealInitialWindow,
     ShowMainWindow,
@@ -1129,6 +1130,14 @@ impl SharedAppState {
         }
     }
 
+    fn countdown_tick(&self) -> Option<u64> {
+        if self.is_checking || self.alarm.is_ringing() || !self.has_active_runnable_items() {
+            return None;
+        }
+        self.next_check_at
+            .map(|t| t.saturating_duration_since(Instant::now()).as_secs())
+    }
+
     fn to_ui_payload(&self) -> UiStatePayload {
         let lang = self.lang();
         let now = now_epoch_secs();
@@ -1151,7 +1160,7 @@ impl SharedAppState {
                 };
                 let snoozed_remaining_secs = item
                     .snoozed_until_epoch
-                    .and_then(|u| (u > now).then_some(u - now));
+                    .and_then(|u| (u > now).then(|| u - now));
                 let original_name = snap
                     .map(|s| s.name.clone())
                     .or_else(|| (!item.label.is_empty()).then_some(item.label.clone()))
@@ -1560,6 +1569,7 @@ fn spawn_polling_runtime(
                 let mut last_dnd_active = lock_state(&tick_state).config.is_dnd_active_now();
                 loop {
                     ticker.tick().await;
+                    let mut has_snooze = false;
                     let mut expired_snooze = false;
                     let mut dnd_changed = false;
                     let should_tick = {
@@ -1567,6 +1577,7 @@ fn spawn_polling_runtime(
                         let now = now_epoch_secs();
                         for item in s.config.watchlist.iter_mut() {
                             if let Some(until) = item.snoozed_until_epoch {
+                                has_snooze = true;
                                 if now >= until {
                                     item.snoozed_until_epoch = None;
                                     expired_snooze = true;
@@ -1589,7 +1600,12 @@ fn spawn_polling_runtime(
                     let ui_active = tick_visible.load(Ordering::Relaxed)
                         && !tick_minimized.load(Ordering::Relaxed);
                     if (should_tick && ui_active) || expired_snooze || dnd_changed {
-                        let _ = tick_proxy.send_event(UserEvent::SyncUi);
+                        let event = if has_snooze || dnd_changed {
+                            UserEvent::SyncUi
+                        } else {
+                            UserEvent::CountdownTick
+                        };
+                        let _ = tick_proxy.send_event(event);
                     }
                 }
             });
@@ -1723,16 +1739,16 @@ fn spawn_polling_runtime(
 
                 {
                     let mut s = lock_state(&state);
-                    let existing_keys: HashSet<(String, String)> = s
+                    let invalidated = std::mem::take(&mut s.invalidated_trackers);
+                    let existing_keys: HashSet<_> = s
                         .config
                         .watchlist
                         .iter()
-                        .map(|w| (w.id.clone(), w.url.clone()))
+                        .map(|w| (w.id.as_str(), w.url.as_str()))
                         .collect();
-                    let invalidated = std::mem::take(&mut s.invalidated_trackers);
                     trackers.retain(|(id, url), _| {
                         !invalidated.contains(id)
-                            && existing_keys.contains(&(id.clone(), url.clone()))
+                            && existing_keys.contains(&(id.as_str(), url.as_str()))
                     });
                 }
 
@@ -2474,19 +2490,25 @@ fn build_initial_state_script(payload: &UiStatePayload) -> String {
     )
 }
 
-/// Reusable, zero-allocation WebView2 state pusher with FNV-1a payload deduplication
+/// Reusable WebView2 state pusher with FNV-1a payload deduplication
 /// and automatic native WebView2 background-color synchronization.
 struct UiPushCache {
     scratch: Vec<u8>,
-    last_hash: u64,
+    last_hash: Option<u64>,
+    last_countdown: Option<u64>,
     last_theme: String,
+}
+
+fn countdown_script(seconds: u64) -> String {
+    format!("window.__APP_COUNTDOWN__&&window.__APP_COUNTDOWN__({seconds});")
 }
 
 impl UiPushCache {
     fn new(initial_theme: String) -> Self {
         Self {
             scratch: Vec::with_capacity(8192),
-            last_hash: 0,
+            last_hash: None,
+            last_countdown: None,
             last_theme: initial_theme,
         }
     }
@@ -2505,14 +2527,37 @@ impl UiPushCache {
             return;
         }
         let hash = fnv1a_64(&self.scratch[json_start..]);
-        if !force && hash == self.last_hash {
+        if !force && Some(hash) == self.last_hash {
             return;
         }
-        self.last_hash = hash;
         self.scratch.extend_from_slice(b");");
         if let Ok(script_str) = std::str::from_utf8(&self.scratch) {
-            let _ = webview.evaluate_script(script_str);
+            if webview.evaluate_script(script_str).is_ok() {
+                self.last_hash = Some(hash);
+                self.last_countdown = if payload.alarm_ringing || payload.is_checking {
+                    None
+                } else {
+                    payload.next_check_in_secs
+                };
+            } else {
+                self.last_hash = None;
+                self.last_countdown = None;
+            }
         }
+    }
+
+    fn push_countdown(&mut self, webview: &WebView, seconds: u64) -> bool {
+        if self.last_countdown == Some(seconds) {
+            return true;
+        }
+        // The last full JSON no longer describes the state in the webview.
+        self.last_hash = None;
+        if webview.evaluate_script(&countdown_script(seconds)).is_err() {
+            self.last_countdown = None;
+            return false;
+        }
+        self.last_countdown = Some(seconds);
+        true
     }
 
     fn push_state(
@@ -3782,7 +3827,16 @@ fn main() {
                     ui_push.push_state(&webview, &shared_state, true);
                 }
             }
-            Event::UserEvent(UserEvent::SyncUi) => {
+            Event::UserEvent(event @ (UserEvent::SyncUi | UserEvent::CountdownTick)) => {
+                // Recheck after queuing: the monitor may have started a check meanwhile.
+                if matches!(event, UserEvent::CountdownTick) && ui_push.last_countdown.is_some() {
+                    let seconds = lock_state(&shared_state).countdown_tick();
+                    if let Some(seconds) = seconds {
+                        if ui_push.push_countdown(&webview, seconds) {
+                            return;
+                        }
+                    }
+                }
                 let (desired_sleep, payload) = {
                     let s = lock_state(&shared_state);
                     (
@@ -4097,4 +4151,72 @@ fn main() {
             _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod countdown_tests {
+    use super::*;
+
+    fn watching(len: usize) -> SharedAppState {
+        let mut cfg = AppConfig::default();
+        cfg.watchlist = (1..=len)
+            .map(|i| WatchedItem {
+                id: format!("item-{i}"),
+                url: format!("https://www.zara.com/test-{i}.html"),
+                ..Default::default()
+            })
+            .collect();
+        cfg.normalize();
+        let mut state = SharedAppState::new(cfg, AlarmController::new());
+        state.next_check_at = Some(Instant::now());
+        state
+    }
+
+    #[test]
+    fn countdown_requires_a_waiting_runnable_item() {
+        let mut state = watching(1);
+        assert_eq!(state.countdown_tick(), Some(0));
+        assert_eq!(state.countdown_tick(), state.to_ui_payload().next_check_in_secs);
+        state.is_checking = true;
+        assert_eq!(state.countdown_tick(), None);
+        state.is_checking = false;
+        state.global_paused = true;
+        assert_eq!(state.countdown_tick(), None);
+        state.global_paused = false;
+        state.config.watchlist[0].snoozed_until_epoch = Some(now_epoch_secs() + 60);
+        assert_eq!(state.countdown_tick(), None);
+        state.config.watchlist[0].snoozed_until_epoch = Some(1);
+        assert_eq!(state.to_ui_payload().watchlist[0].snoozed_remaining_secs, None);
+        state.next_check_at = None;
+        assert_eq!(state.countdown_tick(), None);
+        assert_eq!(watching(0).countdown_tick(), None);
+    }
+
+    #[test]
+    #[ignore = "manual comparison of countdown preparation, excluding WebView execution"]
+    fn benchmark_countdown() {
+        use std::hint::black_box;
+        for len in [1, 100, 1000] {
+            let state = watching(len);
+            let mut buf = Vec::new();
+            let mut full = Vec::new();
+            let mut tick = Vec::new();
+            for _ in 0..21 {
+                let start = Instant::now();
+                buf.clear();
+                serde_json::to_writer(&mut buf, &black_box(&state).to_ui_payload()).unwrap();
+                black_box(fnv1a_64(&buf));
+                full.push(start.elapsed());
+                let start = Instant::now();
+                for _ in 0..100 {
+                    black_box(countdown_script(black_box(&state).countdown_tick().unwrap()));
+                }
+                tick.push(start.elapsed() / 100);
+            }
+            full.sort();
+            tick.sort();
+            println!("items={len} full={:?} tick={:?} bytes={} vs {}",
+                full[10], tick[10], buf.len(), countdown_script(0).len());
+        }
+    }
 }

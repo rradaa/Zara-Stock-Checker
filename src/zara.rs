@@ -1516,7 +1516,7 @@ impl ZaraClient {
         let resp = self
             .client
             .get(geo_url)
-            .header(header::USER_AGENT, "ZaraStockChecker/1.0.7 (desktop-app)")
+            .header(header::USER_AGENT, concat!("ZaraStockChecker/", env!("CARGO_PKG_VERSION"), " (desktop-app)"))
             .timeout(Duration::from_secs(10))
             .send()
             .await

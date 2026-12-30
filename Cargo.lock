@@ -4130,7 +4130,7 @@ dependencies = [
 
 [[package]]
 name = "zara-stock-checker"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "chrono",
  "open",

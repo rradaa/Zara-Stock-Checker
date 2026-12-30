@@ -2,6 +2,7 @@ use crate::monitor::{ALLOWED_INTERVALS, RECOMMENDED_INTERVAL_SECS};
 use crate::zara::detect_inditex_brand;
 use chrono::{Local, Timelike};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -83,6 +84,13 @@ impl WatchedItem {
             .unwrap_or(false)
     }
 
+    fn trim_price_history(&mut self) {
+        let excess = self.price_history.len().saturating_sub(MAX_PRICE_HISTORY_LEN);
+        if excess > 0 {
+            self.price_history.drain(..excess);
+        }
+    }
+
     pub fn record_price(&mut self, price_minor: u64, formatted: String, now_epoch: u64) -> Option<u64> {
         if price_minor == 0 {
             return None;
@@ -101,9 +109,7 @@ impl WatchedItem {
                 price_minor,
                 formatted,
             });
-            while self.price_history.len() > MAX_PRICE_HISTORY_LEN {
-                self.price_history.remove(0);
-            }
+            self.trim_price_history();
         }
         self.last_price_minor = Some(price_minor);
         dropped_from
@@ -346,38 +352,36 @@ impl AppConfig {
         }
 
         // Validate and clean watchlist entries
-        let mut seen_ids = Vec::new();
+        let mut seen_ids = HashSet::with_capacity(self.watchlist.len());
+        let mut next_id = 1usize;
         self.watchlist.retain_mut(|item| {
-            item.url = item.url.trim().to_string();
-            if !is_valid_zara_url(&item.url) {
+            let Some(brand @ "Zara") = detect_inditex_brand(&item.url) else {
                 return false;
+            };
+            if item.url.len() != item.url.trim().len() {
+                item.url = item.url.trim().to_owned();
             }
-            if item.id.trim().is_empty() || seen_ids.contains(&item.id) {
-                let mut n = 1usize;
+            if item.id.trim().is_empty() || !seen_ids.insert(item.id.clone()) {
+                // Earlier candidates stay occupied throughout this pass.
                 loop {
-                    let candidate = format!("item-{n}");
-                    if !seen_ids.contains(&candidate) {
+                    let candidate = format!("item-{next_id}");
+                    next_id += 1;
+                    if seen_ids.insert(candidate.clone()) {
                         item.id = candidate;
                         break;
                     }
-                    n += 1;
                 }
             }
-            seen_ids.push(item.id.clone());
-            item.brand = detect_inditex_brand(&item.url)
-                .unwrap_or("Zara")
-                .to_string();
+            brand.clone_into(&mut item.brand);
             item.custom_name = sanitize_short_text(&item.custom_name, 80);
             item.group_tag = sanitize_short_text(&item.group_tag, 24);
             item.target_sizes = normalize_target_sizes(&item.target_sizes);
-            while item.price_history.len() > MAX_PRICE_HISTORY_LEN {
-                item.price_history.remove(0);
-            }
+            item.trim_price_history();
             true
         });
 
         if let Some(ref active) = self.active_item_id {
-            if !self.watchlist.iter().any(|w| &w.id == active) {
+            if !seen_ids.contains(active) {
                 self.active_item_id = self.watchlist.first().map(|w| w.id.clone());
             }
         } else {
@@ -464,22 +468,27 @@ impl AppConfig {
     }
 
     pub fn save(&self) -> Result<(), String> {
-        let Some(path) = config_path() else {
-            return Err("LOCALAPPDATA directory not found".to_string());
-        };
-        self.save_to(&path)
+        self.clone().save_owned()
     }
 
     pub fn save_to(&self, path: &Path) -> Result<(), String> {
-        let mut normalized = self.clone();
-        normalized.normalize();
+        self.clone().save_owned_to(path)
+    }
+
+    pub fn save_owned(self) -> Result<(), String> {
+        let path = config_path().ok_or("LOCALAPPDATA directory not found")?;
+        self.save_owned_to(&path)
+    }
+
+    fn save_owned_to(mut self, path: &Path) -> Result<(), String> {
+        self.normalize();
 
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)
                 .map_err(|e| format!("Failed to create config directory: {e}"))?;
         }
 
-        let json = serde_json::to_string_pretty(&normalized)
+        let json = serde_json::to_string_pretty(&self)
             .map_err(|e| format!("Failed to serialize config: {e}"))?;
 
         if path.exists() {
@@ -506,6 +515,33 @@ impl AppConfig {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn repairs_ids_in_order_and_keeps_latest_prices() {
+        let mut cfg = AppConfig::default();
+        for id in ["item-3", "", "item-3", "item-2", " ", "custom"] {
+            cfg.watchlist.push(WatchedItem {
+                id: id.into(),
+                url: "  https://www.zara.com/test.html  ".into(),
+                ..Default::default()
+            });
+        }
+        cfg.active_item_id = Some("item-2".into());
+        cfg.watchlist[0].price_history = (0..40)
+            .map(|i| PricePoint { timestamp_epoch: i, price_minor: i, formatted: i.to_string() })
+            .collect();
+        cfg.normalize();
+        let ids: Vec<_> = cfg.watchlist.iter().map(|w| w.id.as_str()).collect();
+        assert_eq!(ids, ["item-3", "item-1", "item-2", "item-4", "item-5", "custom"]);
+        assert_eq!(cfg.active_item_id.as_deref(), Some("item-2"));
+        let history = &cfg.watchlist[0].price_history;
+        assert_eq!(history.len(), MAX_PRICE_HISTORY_LEN);
+        assert_eq!(history[0].price_minor, 10);
+        assert_eq!(history.last().unwrap().price_minor, 39);
+        let normalized = cfg.clone();
+        cfg.normalize();
+        assert_eq!(cfg, normalized);
+    }
 
     fn unique_temp_path(label: &str) -> PathBuf {
         let nanos = SystemTime::now()
@@ -704,5 +740,35 @@ mod tests {
         assert_eq!(normalize_hhmm("9:5", "01:00"), "09:05");
         assert_eq!(normalize_hhmm("25:99", "01:00"), "01:00");
         assert_eq!(sanitize_short_text("  Kışlık\nCeket  ", 80), "KışlıkCeket");
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "manual timing of synthetic watchlists"]
+fn benchmark_normalize_watchlist() {
+    use std::time::Instant;
+    for (len, duplicate) in [(100, false), (2000, false), (500, true)] {
+        let mut cfg = AppConfig::default();
+        cfg.watchlist = (1..=len)
+            .map(|i| WatchedItem {
+                id: if duplicate { String::new() } else { format!("item-{i}") },
+                url: format!("https://www.zara.com/test-{i}.html"),
+                ..Default::default()
+            })
+            .collect();
+        let mut samples = Vec::new();
+        for _ in 0..5 {
+            let mut copy = cfg.clone();
+            let start = Instant::now();
+            copy.normalize();
+            samples.push(start.elapsed());
+            assert_eq!(copy.watchlist.len(), len);
+            for (i, item) in copy.watchlist.iter().enumerate() {
+                assert_eq!(item.id, format!("item-{}", i + 1));
+            }
+        }
+        samples.sort();
+        println!("items={len} missing_ids={duplicate} median={:?}", samples[2]);
     }
 }
